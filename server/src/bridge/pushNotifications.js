@@ -30,7 +30,7 @@ const PUSH_EVENTS = new Set([
   73, 74, 75,      // filter backwash: filter valves failed (motor stopped), backwash valves didn't close, flush motor didn't start
   77, 78,          // AUTO RESTART: the motor started again by itself / gave up after 3 tries
   79,              // dry-run recovery gave up - the well was still dry after 5 restarts, the motor stays off
-  80               // started at the panel but no valve opened in 20 s - pump may be against closed valves
+  80               // started at the panel but no valve opened in 20 s - the motor was stopped
 ]);
 const LEGACY_VOLTAGE_RESTORED = 10; // older firmware - same value as FAULT_POWER_OUTAGE, told apart by fault == 0
 
@@ -105,7 +105,7 @@ const EVENT_TEXT = {
   74: "Filter backwash: the backwash valves did not close - water may still be draining. Please check the backwash node",
   75: "Filter backwash could not start - the motor did not start for the flush. Irrigation carries on",
   79: "Dry run - the well was still dry after 5 restarts. The motor stays off: press Clear and start it when the water is back",
-  80: "Started at the panel but no valve opened - the pump may be running against closed valves. Please check the valve unit"
+  80: "Started at the panel but no valve opened - the motor was stopped to protect the pump. Please check the valve unit"
 };
 
 // EVENT_VALVE_STUCK (72): "action" open/close, "reason" no_feedback/not_drivable.
@@ -178,7 +178,7 @@ export function buildNotification(nodeId, motorNum, payload) {
     return { title: motorLabel, body: valveStuckText(valve, payload) };
   }
   if (valve && event === 80) {
-    return { title: motorLabel, body: `Started at the panel but Valve ${valve} did not open - the pump may be running against closed valves. Please check the valve unit` };
+    return { title: motorLabel, body: `Started at the panel but Valve ${valve} did not open - the motor was stopped to protect the pump. Please check the valve unit` };
   }
   if (valve && event === 70) {
     return { title: motorLabel, body: `Valve ${valve} did not open (tried twice) - skipped, the other valves continue. Please check Valve ${valve}` };
