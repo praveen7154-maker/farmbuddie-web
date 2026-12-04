@@ -49,6 +49,10 @@ test("AUTO RESTART restarts and give-ups are pushed, with the reason", () => {
 test("dry-run recovery giving up is pushed, with its own text", () => {
   assert.equal(isPushWorthy({ event: 79, fault: 1 }), true);
   assert.match(buildNotification("n", 1, { event: 79, fault: 1 }).body, /still dry after 5 restarts/);
+  // Started at the panel, no valve opened in 20 s: pushed, names the valve.
+  assert.equal(isPushWorthy({ event: 80, fault: 0, valve: 6 }), true);
+  assert.match(buildNotification("n", 1, { event: 80, fault: 0, valve: 6 }).body, /Valve 6 did not open/);
+  assert.match(buildNotification("n", 1, { event: 80, fault: 0 }).body, /no valve opened/);
 });
 
 test("the motor not starting (fault 8) is pushed as its own fault, not a dry run", () => {
