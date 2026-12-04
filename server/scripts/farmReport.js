@@ -189,7 +189,7 @@ async function main() {
     }
     if (p.node_rssi_pct !== undefined) console.log(`  signal at hub     ${p.node_rssi_pct}%`);
     if (p.lora) console.log(`  lora              ${p.lora.kbps ?? "-"} kbps, channel ${p.lora.ch ?? "-"}, module ${p.lora.cfg ?? "-"}, hub heard at ${p.lora.hub_dbm != null ? `${p.lora.hub_dbm} dBm` : "-"}${p.lora.scan ? ", LOOKING FOR THE HUB (other speed)" : ""}`);
-    console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}`);
+    console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${p.rtc ? `  clock chip: ${p.rtc === "not_found" ? "NOT FOUND (check the DS3231 module)" : p.rtc}` : ""}`);
   }
 
   // ---- failures ----

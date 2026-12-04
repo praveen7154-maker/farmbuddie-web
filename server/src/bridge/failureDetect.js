@@ -5,6 +5,7 @@ export const HUB_SILENCE_MS = 15 * 60 * 1000;   // idle hubs send status every 1
 const FRESH_BOOT_SEC = 15 * 60;
 const LOOP_STALL_MS = 30 * 1000;
 const LOW_BLOCK_BYTES = 30 * 1024;
+const NODE_CLOCK_MISSING_MS = 10 * 60 * 1000;   // a node with no time this long has a clock chip problem
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
@@ -143,7 +144,25 @@ export function createFailureDetector() {
       out.push({ farmId, unit, kind: "node_mesh_restart", detail: {
         times: restarts - prev.restarts, hub_silent_sec: num(p.hub_silent_sec), peers: num(p.mesh_peers) } });
     }
-    f.nodes.set(unit, { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), crash: crash || (prev ? prev.crash : null), restarts });
+    // No time (ts 0) for over NODE_CLOCK_MISSING_MS: its clock chip is
+    // missing or unreadable (the hub sends set_time within 30 s otherwise).
+    // Once per episode - the time coming back ends it.
+    const ts = num(p.ts);
+    let noTimeSince = prev ? prev.noTimeSince : null;
+    let clockNoted = prev ? prev.clockNoted : false;
+    if (ts === 0) {
+      if (noTimeSince === null || noTimeSince === undefined) noTimeSince = atMs;
+      if (!clockNoted && atMs - noTimeSince >= NODE_CLOCK_MISSING_MS) {
+        out.push({ farmId, unit, kind: "node_clock_missing", detail: {
+          rtc: typeof p.rtc === "string" ? p.rtc : null, minutes: Math.round((atMs - noTimeSince) / 60000) } });
+        clockNoted = true;
+      }
+    } else if (ts !== null) {
+      noTimeSince = null;
+      clockNoted = false;
+    }
+    f.nodes.set(unit, { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), crash: crash || (prev ? prev.crash : null), restarts,
+      noTimeSince, clockNoted });
   }
 
   return {

@@ -113,3 +113,24 @@ test("two boots in a row with the same short uptime are two restarts", () => {
   n.onMessage("0003", "motor2_status", { device_uptime_sec: 3 }, base);
   assert.deepEqual(kinds(n.onMessage("0003", "motor2_status", { device_uptime_sec: 3 }, base + 150_000)), ["MOTOR_2:node_reboot"]);
 });
+
+test("motor node with no time for over 10 min: node_clock_missing once", () => {
+  const d = createFailureDetector();
+  const st = (ts, at, extra = {}) => d.onMessage("0002", "motor2_status", { device_uptime_sec: 1000 + at / 1000, ts, ...extra }, at);
+  // Statuses every minute (as a node sends them), all without time.
+  const found = [];
+  for (let m = 0; m <= 30; m++) for (const x of st(0, m * 60000, { rtc: "not_found" })) found.push({ m, x });
+  assert.deepEqual(found.map((f) => `${f.m}:${f.x.unit}:${f.x.kind}`), ["10:MOTOR_2:node_clock_missing"]);   // once, at 10 min
+  assert.equal(found[0].x.detail.rtc, "not_found");
+  assert.equal(found[0].x.detail.minutes, 10);
+  // Time back (module fixed), then lost again: a new episode.
+  assert.deepEqual(st(1793000000, 31 * 60000), []);
+  const again = [];
+  for (let m = 32; m <= 45; m++) again.push(...kinds(st(0, m * 60000)));
+  assert.deepEqual(again, ["MOTOR_2:node_clock_missing"]);
+  // A node with time never gets it; a status without ts (an older format) changes nothing.
+  const d2 = createFailureDetector();
+  const out = [];
+  for (let m = 0; m <= 20; m++) out.push(...kinds(d2.onMessage("0002", "motor3_status", m === 0 ? { device_uptime_sec: 5000, ts: 1793000000 } : { device_uptime_sec: 5000 + m * 60 }, m * 60000)));
+  assert.deepEqual(out, []);
+});

@@ -25,6 +25,8 @@
 //   node_crash        a motor node's last crash (core dump summary - decode
 //                     the addresses with addr2line against that build)
 //   node_mesh_restart a motor node rebuilt its mesh link (hub lost / one-way link)
+//   node_clock_missing a motor node has reported no time for over 10 min -
+//                     its clock chip (DS3231) is missing / unreadable ("rtc")
 //   lora_module       the hub's LoRa module doesn't answer, isn't plugged in
 //                     ("absent"), or its settings couldn't be set (e22.h)
 //   lora_speed_reverted a LoRa speed change the hub undid: a unit wasn't
