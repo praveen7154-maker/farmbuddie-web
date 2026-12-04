@@ -85,14 +85,32 @@ function renderFarmSelect() {
   $("readCardBtn").disabled = !$("farmSelect").value;
 }
 
+// Another farm: nothing of the last one stays on the page - its card, its
+// events (the table was only hidden, and came back with the next farm's card),
+// the filters, the progress line. A read still running for it is dropped
+// when it answers (see stillOn()).
 function onFarmChosen() {
   const id = $("farmSelect").value;
   current = fleet.find((f) => f.farmId === id) || null;
   $("readCardBtn").disabled = !current;
   info = null;
   records = [];
+  logPage = 1;
+  correcting = false;
   $("cardSection").hidden = true;
   $("logSection").hidden = true;
+  $("cardGrid").innerHTML = "";
+  $("cardMeta").textContent = "";
+  $("logMeta").textContent = "";
+  $("logProgress").textContent = "";
+  $("logBody").innerHTML = "";
+  $("logFilters").hidden = true;
+  $("logTableWrap").hidden = true;
+  $("serialForm").hidden = true;
+  $("kindFilter").value = "";
+  $("unitFilter").innerHTML = `<option value="">All units</option>`;
+  $("logSearch").value = "";
+  $("readLogBtn").textContent = "Read events";
   showPageError("");
   if (current) history.replaceState(null, "", `?farm=${encodeURIComponent(current.farmId)}`);
 }
@@ -103,24 +121,28 @@ $("readCardBtn").addEventListener("click", readCard);
 
 // ---------------- warranty card ----------------
 const q = () => `node=${encodeURIComponent(current.nodeId)}`;
+// A reply for the farm still chosen - not one picked away from meanwhile.
+const stillOn = (farm) => current === farm;
 
 async function readCard() {
   if (!current) return;
+  const farm = current;
   const btn = $("readCardBtn");
   btn.disabled = true;
   btn.textContent = "Asking the hub…";
   showPageError("");
   try {
-    const d = await api(`/event-log/${current.farmId}/info?${q()}`);
+    const d = await api(`/event-log/${farm.farmId}/info?${q()}`);
+    if (!stillOn(farm)) return;
     info = d.info || {};
     renderCard();
     $("cardSection").hidden = false;
     $("logSection").hidden = false;
     $("logMeta").textContent = info.log ? `${info.log.records} of ${info.log.capacity} held on the hub` : "";
   } catch (e) {
-    showPageError(e.message);
+    if (stillOn(farm)) showPageError(e.message);
   } finally {
-    btn.disabled = false;
+    btn.disabled = !current;
     btn.textContent = "Read warranty card";
   }
 }
@@ -233,6 +255,7 @@ $("readLogBtn").addEventListener("click", readLog);
 
 async function readLog() {
   if (!current) return;
+  const farm = current;
   const btn = $("readLogBtn");
   btn.disabled = true;
   showPageError("");
@@ -245,7 +268,8 @@ async function readLog() {
       $("logProgress").textContent = `Reading… ${records.length}${total ? ` of ${total}` : ""}`;
       let d;
       try {
-        d = await api(`/event-log/${current.farmId}/records?${q()}&from=${from}&max=${READ_PAGE}`);
+        d = await api(`/event-log/${farm.farmId}/records?${q()}&from=${from}&max=${READ_PAGE}`);
+        if (!stillOn(farm)) return;
       } catch (e) {
         // Still loading after a restart, or one lost reply over GSM: retry a little.
         if ((e.status === 503 || e.status === 504) && retries < 3) { retries++; continue; }
@@ -263,12 +287,14 @@ async function readLog() {
     records.sort((a, b) => a.seq - b.seq);
     $("logProgress").textContent = `${records.length} events read ${fmtTime(new Date(), { seconds: true })}`;
   } catch (e) {
+    if (!stillOn(farm)) return;
     showPageError(`${e.message}${records.length ? ` - showing the ${records.length} read so far` : ""}`);
     $("logProgress").textContent = "";
   } finally {
     btn.disabled = false;
-    btn.textContent = "Read again";
+    if (stillOn(farm)) btn.textContent = "Read again";
   }
+  if (!stillOn(farm)) return;
   fillUnitFilter();
   logPage = 1;
   $("logFilters").hidden = records.length === 0;
