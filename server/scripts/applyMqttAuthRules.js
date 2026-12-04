@@ -21,6 +21,9 @@
 //   node scripts/applyMqttAuthRules.js                        # dry run - shows what would change
 //   node scripts/applyMqttAuthRules.js --apply                # update the rules
 //   node scripts/applyMqttAuthRules.js --apply --disconnect   # ...and reconnect changed clients now
+//   node scripts/applyMqttAuthRules.js --from-phone-index     # app logins only: farms from each
+//                                                             phone's farm list (dry run; add --apply)
+//   (provision-api does this by itself every 15 min once APP_RULES_SYNC=1 is set - src/appRulesSync.js)
 import { listCredentialsPage, getCredentialsById, updateCredentialAuthRules, disconnectClient } from "../src/tbmqClient.js";
 import {
   OTA_ADMIN_USERNAME,
@@ -36,6 +39,24 @@ import {
 
 const apply = process.argv.includes("--apply");
 const disconnect = process.argv.includes("--disconnect");
+
+if (process.argv.includes("--from-phone-index")) {
+  const { syncAppRules } = await import("../src/appRulesSync.js");
+  const { db } = await import("../src/firebaseAdmin.js");
+  const r = await syncAppRules({
+    listPage: (p) => listCredentialsPage(p),
+    getFull: (id) => getCredentialsById(id),
+    phoneFarms: async (phone) => {
+      const snap = await db.collection("phoneIndex").doc(phone).get();
+      return snap.exists ? (snap.data().farms || {}) : null;
+    },
+    update: (cred, rules) => updateCredentialAuthRules(cred, rules),
+    disconnect: (clientId) => disconnectClient(clientId)
+  }, { apply, disconnect: true, log: (m) => console.log(m) });
+  console.log(`\n${r.changed.length} ${apply ? "updated" : "to update"}, ${r.unchanged} already correct, ${r.errors} skipped (read error).`);
+  if (!apply && r.changed.length) console.log("Dry run - nothing changed. Re-run with --apply.");
+  process.exit(0);
+}
 const bridgeUsername = process.env.BRIDGE_MQTT_USERNAME || "bridge";
 
 // Same full-match semantics TBMQ uses (Java Pattern.matcher().matches()).
