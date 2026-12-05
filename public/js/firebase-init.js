@@ -3,7 +3,8 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-auth
 import {
   initializeFirestore,
   persistentLocalCache,
-  persistentMultipleTabManager
+  persistentMultipleTabManager,
+  memoryLocalCache
 } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -29,6 +30,24 @@ export const auth = getAuth(app);
 // works correctly with several admin tabs/pages open at once (the normal
 // way this panel gets used), instead of only the first tab getting the
 // cache.
-export const db = initializeFirestore(app, {
-  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-});
+//
+// Except on Safari and every iPhone / iPad browser (all Safari's engine):
+// there the page left behind stays frozen in the back-forward cache still
+// owning the shared IndexedDB cache, and the next page waited on it for its
+// data - every admin page stuck "loading" for minutes, sometimes fine after a
+// few reloads. They get an in-memory cache: each page reads its own data.
+const ua = navigator.userAgent || "";
+const isWebKitSafari =
+  /iPhone|iPad|iPod/.test(ua) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||   // iPad asking for the desktop site
+  (/AppleWebKit/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|OPR|Android/.test(ua));
+
+export const db = initializeFirestore(app, isWebKitSafari
+  ? { localCache: memoryLocalCache() }
+  : { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+// Safari brings a page back from the back-forward cache with its live
+// listeners cut off while it was frozen - reload it so it shows live data.
+if (isWebKitSafari) {
+  window.addEventListener("pageshow", (e) => { if (e.persisted) window.location.reload(); });
+}

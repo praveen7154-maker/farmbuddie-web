@@ -28,7 +28,12 @@ function cdnFile(url) {
 
 export async function openBrowser(h) {
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  // WEB_SIM_UA=iphone: the pages as iPhone Safari sees them (Safari's own
+  // Firestore setup in firebase-init.js) - the engine stays Chromium.
+  const iphone = process.env.WEB_SIM_UA === "iphone";
+  const context = await browser.newContext(iphone
+    ? { viewport: { width: 390, height: 844 }, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", isMobile: true, hasTouch: true }
+    : { viewport: { width: 1366, height: 900 } });
   const cors = (origin) => ({
     "Access-Control-Allow-Origin": origin || "*",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
