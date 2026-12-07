@@ -65,8 +65,39 @@ export function toSample(row) {
     runTotal: num(row.run_total_sec),
     mode: row.run_mode || null,
     manualStop: row.manual_stop === "true" || row.manual_stop === true,
-    open: row.open ?? null
+    open: row.open ?? null,
+    // Valve -> motor map (valves rows, only once a valve is mapped to a
+    // motor node): { "2": hexmask, ... }.
+    own: row.own && typeof row.own === "object" ? row.own : null
   };
+}
+
+function hexBig(hex) {
+  try {
+    return BigInt(`0x${hex || "0"}`);
+  } catch {
+    return 0n;
+  }
+}
+
+/**
+ * The open valves of a valves sample that belong to [motor] ("1".."4"):
+ * with no map every valve is Motor 1's; with one, a motor node owns the
+ * valves in its mask and Motor 1 the rest. Hex, like `open`.
+ */
+export function openForMotor(sample, motor) {
+  const own = sample.own && Object.keys(sample.own).length ? sample.own : null;
+  if (!own) return motor === "1" ? sample.open : "0";
+  const open = hexBig(sample.open);
+  let mine;
+  if (motor === "1") {
+    let others = 0n;
+    for (const hex of Object.values(own)) others |= hexBig(hex);
+    mine = open & ~others;
+  } else {
+    mine = open & hexBig(own[motor]);
+  }
+  return mine.toString(16);
 }
 
 /** Estimated kW from phase voltages / currents: 3 x Vph x I x PF. */

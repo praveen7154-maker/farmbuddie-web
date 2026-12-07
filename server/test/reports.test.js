@@ -160,3 +160,39 @@ test("service: saved days are reused, finished days are saved, today is live", a
   assert.throws(() => svc.parseRange({ from: "2026-10-09", to: "2026-10-08" }), /after/);
   assert.throws(() => svc.parseRange({ from: "2026-01-01", to: "2026-10-08" }), /At most/);
 });
+
+test("valve -> motor map: each motor's report gets only its own valves", async () => {
+  // Motor 1 runs 06:00-07:00 on valve 1; Motor 2 runs 08:00-09:00 on valve
+  // 3, which an installer mapped to it ("own": {"2": "4"} = valve 3).
+  const s1 = (t, state) => ({ ...status(t, state), event_type: "motor1_status" });
+  const s2 = (t, state) => ({ ...status(t, state), event_type: "motor2_status" });
+  const vm = (t, hex, own) => ({ event_type: "valves_status", recorded_at: new Date(t), open: hex, own });
+  const raw = [];
+  for (let m = 6 * 60; m <= 7 * 60; m += 2) raw.push(s1(dayStartMs(D1) + m * 60000, m < 7 * 60 ? 1 : 0));
+  for (let m = 8 * 60; m <= 9 * 60; m += 2) raw.push(s2(dayStartMs(D1) + m * 60000, m < 9 * 60 ? 1 : 0));
+  for (let m = 6 * 60; m < 7 * 60; m += 5) raw.push(vm(dayStartMs(D1) + m * 60000, "1", { 2: "4" }));
+  for (let m = 8 * 60; m < 9 * 60; m += 5) raw.push(vm(dayStartMs(D1) + m * 60000, "4", { 2: "4" }));
+  raw.sort((a, b) => a.recorded_at - b.recorded_at);
+  const store = {
+    async samples(farm, types, from, to) {
+      return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to);
+    },
+    async savedDays() { return new Map(); },
+    async saveDays() {},
+    async activeMotors() { return []; }
+  };
+  const svc = createReportService({ store, now: () => at(D2, "12:00"), log: { log() {}, error() {} } });
+  const m1 = await svc.getReport("0001", "1", D1, D1);
+  const m2 = await svc.getReport("0001", "2", D1, D1);
+  assert.deepEqual(m1.totals.valves.map((v) => v.valve), [1]);
+  assert.deepEqual(m2.totals.valves.map((v) => v.valve), [3]);
+  assert.ok(m2.totals.valves[0].waterSec >= 55 * 60);   // open while Motor 2 ran
+  // No map: every valve stays Motor 1's, a motor node gets none (as before).
+  const plain = raw.map((r) => (r.event_type === "valves_status" ? { ...r, own: null } : r));
+  store.samples = async (farm, types, from, to) =>
+    plain.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to);
+  const p1 = await svc.getReport("0001", "1", D1, D1);
+  const p2 = await svc.getReport("0001", "2", D1, D1);
+  assert.deepEqual(p1.totals.valves.map((v) => v.valve), [1, 3]);
+  assert.deepEqual(p2.totals.valves, []);
+});

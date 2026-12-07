@@ -1,4 +1,4 @@
-import { buildDays, dayKey, dayKeysBetween, dayStartMs, toSample, totalsOf, DEFAULT_TZ_OFFSET_MIN } from "./reports.js";
+import { buildDays, dayKey, dayKeysBetween, dayStartMs, openForMotor, toSample, totalsOf, DEFAULT_TZ_OFFSET_MIN } from "./reports.js";
 
 // Reports for the app (see reports.js for what's in one): finished days come
 // from report_days when already computed; today, and any day not computed
@@ -14,7 +14,9 @@ const CONTEXT_MS = 35 * 60000;         // a little before midnight, to know the 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function createReportService({ store, now = () => Date.now(), offsetMin = DEFAULT_TZ_OFFSET_MIN, log = console }) {
-  const eventTypes = (motor) => (motor === "1" ? [`motor${motor}_status`, "valves_status"] : [`motor${motor}_status`]);
+  // Every motor reads the hub's valve snapshots: Motor 1 owns every valve
+  // unless an installer mapped some to a motor node (valve -> motor map).
+  const eventTypes = (motor) => [`motor${motor}_status`, "valves_status"];
 
   async function compute(farmId, motor, keys) {
     if (keys.length === 0) return [];
@@ -22,7 +24,9 @@ export function createReportService({ store, now = () => Date.now(), offsetMin =
     const to = dayStartMs(keys[keys.length - 1], offsetMin) + 86400000;
     const rows = (await store.samples(farmId, eventTypes(motor), from, to)).map(toSample);
     const samples = rows.filter((s) => s.type !== "valves_status");
-    const valveSamples = rows.filter((s) => s.type === "valves_status");
+    const valveSamples = rows
+      .filter((s) => s.type === "valves_status")
+      .map((s) => ({ ...s, open: openForMotor(s, motor) }));
     return buildDays({ dayKeys: keys, samples, valveSamples, nowMs: now(), offsetMin })
       .map((d) => ({ ...d, v: REPORT_VERSION }));
   }
