@@ -163,6 +163,23 @@ async function main() {
           `${u.lk || "-"}, fw ${u.fw || "-"}` +
           (f ? ` - went offline ${f.off}x, back ${f.on}x in the window${f.lastOff ? ` (last off ${ist(f.lastOff)})` : ""}` : ""));
       }
+      // Valve -> motor map (installer, in the Irrigo app): absent = every valve Motor 1's.
+      const own = last.payload?.own && typeof last.payload.own === "object" ? last.payload.own : null;
+      const list = (hex) => {
+        let m;
+        try { m = BigInt(`0x${hex || "0"}`); } catch { return []; }
+        const out = [];
+        for (let v = 1; v <= 64 && m > 0n; v++, m >>= 1n) if (m & 1n) out.push(v);
+        return out;
+      };
+      if (own && Object.keys(own).length) {
+        const mapped = Object.entries(own).map(([m, hex]) => `Motor ${m}: ${list(hex).join(",")}`).join("; ");
+        const start = Object.entries(last.payload.nstart || {}).map(([m, hex]) => `Motor ${m}: ${list(hex).join(",") || "-"}`).join("; ");
+        console.log(`  valve -> motor    ${mapped}; every other valve Motor 1${last.payload.m1_none ? " (Motor 1 has none)" : ""}`);
+        if (start) console.log(`  start valves      ${start}`);
+      } else {
+        console.log("  valve -> motor    every valve Motor 1 (no map)");
+      }
     }
   }
 

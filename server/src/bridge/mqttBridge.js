@@ -1,5 +1,6 @@
 import mqtt from "mqtt";
 import { config } from "../config.js";
+import { valvesChangeKey } from "./valvesChange.js";
 import { insertEvent } from "./postgres.js";
 import { noteDeviceMessage } from "./failureLog.js";
 import { mirrorStatus, mirrorHealth, mirrorValves } from "./firestoreMirror.js";
@@ -253,9 +254,6 @@ async function handleMessage(topic, messageBuf, packet) {
 const VALVES_MIRROR_MIN_MS = 60 * 1000;
 const lastValvesMirror = new Map(); // farmId -> { key, at }
 
-function valvesChangeKey(p) {
-  return JSON.stringify([p.open, p.online, p.start, p.last, p.units, p.backwash?.running, p.backwash?.phase]);
-}
 
 async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay) {
   // Zero-length retained publish = the hub turned valve mode off.

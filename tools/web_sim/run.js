@@ -612,7 +612,9 @@ await run("10. Analytics and device view - live status, remote command", async (
   // The hub of farm 0001 reporting, as the bridge would have written it.
   h.mem.handle({ op: "commit", writes: [{ kind: "update", path: `farmers/${FARM1.id}`, data: {
     deviceStatus: { nodeId: "MOTOR_1", lastSeen: { __ts: Date.now() - 60000 }, health: { board: "v2-s3", fw_version: "1.0.1", transport: "gsm", rssi: 18 },
-      motor1: { state: 0, fault: 0, v: { r: 231, y: 229, b: 233 }, i: { r: 0, y: 0, b: 0 }, ts: Math.floor(Date.now() / 1000) - 60 } } } }] });
+      motor1: { state: 0, fault: 0, v: { r: 231, y: 229, b: 233 }, i: { r: 0, y: 0, b: 0 }, ts: Math.floor(Date.now() / 1000) - 60 },
+      // One 4-valve unit; valves 3-4 mapped to Motor 2 by the installer.
+      valves: { max: 64, open: "1", online: "f", start: "1", last: 1, units: [{ u: "NODE_1", o: 0, n: 4, on: true }], own: { 2: "c" }, nstart: { 2: "4" } } } } }] });
   await go("/admin/analytics.html");
   await page.waitForTimeout(2000);
   const t = await page.evaluate(() => document.body.innerText);
@@ -622,6 +624,8 @@ await run("10. Analytics and device view - live status, remote command", async (
   await page.waitForTimeout(2000);
   const dv = await page.evaluate(() => document.body.innerText);
   check("device view shows the hub", dv.includes("0001") || dv.includes(FARM1.farmBuddieId));
+  const grid = await page.evaluate(() => document.getElementById("valveGrid")?.innerText || "");
+  check("valve grid: each valve shows the motor it feeds", /V3\s+CLOSED\s+Motor 2/.test(grid) && /V1\s+OPEN\s+Motor 1/.test(grid), grid.replace(/\s+/g, " ").slice(0, 120));
   const before = h.log.commands.length;
   await expecting([/Start this motor remotely/], async () => { await page.click("#ctlMotorOn"); await page.waitForTimeout(1500); });
   const cmd = h.log.commands.slice(before).find((c) => c.cmd === "motor_on");

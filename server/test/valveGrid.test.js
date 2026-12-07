@@ -64,3 +64,27 @@ test("no valves at all", () => {
   renderValvesInto(grid, [], true, [], []);
   assert.match(grid.children[0].innerHTML, /No valves paired/);
 });
+
+test("valve -> motor map: each valve shows the motor it feeds", () => {
+  const lists = valveListsFromSnapshot({ ...snapshot(true), own: { 2: "c" } });   // valves 3, 4 -> Motor 2
+  assert.deepEqual(lists.valveOwners.slice(0, 6), [1, 1, 2, 2, 1, 1]);
+  const grid = fakeGrid();
+  renderValvesInto(grid, lists.valves, true, lists.valvesOnline, lists.valvesPaired, lists.valveOwners);
+  assert.match(text(grid.children[2]), /V3 CLOSED Motor 2/);
+  assert.match(text(grid.children[0]), /V1 OPEN Motor 1/);
+});
+
+test("no map: no motor tags (as before)", () => {
+  const lists = valveListsFromSnapshot(snapshot(true));
+  assert.equal(lists.valveOwners, null);
+  const grid = fakeGrid();
+  renderValvesInto(grid, lists.valves, true, lists.valvesOnline, lists.valvesPaired, lists.valveOwners);
+  assert.doesNotMatch(text(grid.children[0]), /Motor/);
+});
+
+test("a remap alone counts as a valves change (mirrored to the web admin at once)", async () => {
+  const { valvesChangeKey } = await import("../src/bridge/valvesChange.js");
+  const base = { open: "1", online: "3f", start: "1", last: 1, units: [] };
+  assert.notEqual(valvesChangeKey(base), valvesChangeKey({ ...base, own: { 2: "c" } }));
+  assert.equal(valvesChangeKey(base), valvesChangeKey({ ...base }));
+});

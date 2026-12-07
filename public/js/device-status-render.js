@@ -192,10 +192,20 @@ export function valveListsFromSnapshot(snapshot) {
       for (let i = o; i < Math.min(o + n, max); i++) valvesPaired[i] = true;
     }
   }
-  return { valves, valvesOnline, valvesPaired };
+  // Valve -> motor map (installer, in the Irrigo app): own = {"2": hexmask, ...}
+  // only once a valve feeds a motor node; every other valve is Motor 1's.
+  let valveOwners = null;
+  if (snapshot.own && typeof snapshot.own === "object" && Object.keys(snapshot.own).length) {
+    valveOwners = new Array(max).fill(1);
+    for (const [motor, hex] of Object.entries(snapshot.own)) {
+      const m = mask(hex);
+      for (let v = 1; v <= max; v++) if ((m & (1n << BigInt(v - 1))) !== 0n) valveOwners[v - 1] = Number(motor) || 1;
+    }
+  }
+  return { valves, valvesOnline, valvesPaired, valveOwners };
 }
 
-export function renderValvesInto(grid, valves, isOnline, valvesOnline, valvesPaired) {
+export function renderValvesInto(grid, valves, isOnline, valvesOnline, valvesPaired, valveOwners = null) {
   grid.innerHTML = "";
 
   // Every valve of a unit the hub knows (valvesPaired), online or not - a
@@ -218,22 +228,24 @@ export function renderValvesInto(grid, valves, isOnline, valvesOnline, valvesPai
     const div = document.createElement("div");
     div.className = "valve-box";
     const reporting = !Array.isArray(valvesOnline) || valvesOnline[idx];
+    // Which motor it feeds, on a farm whose valves are mapped to motors.
+    const motorTag = Array.isArray(valveOwners) ? `<br><span class="valve-last">Motor ${valveOwners[idx] || 1}</span>` : "";
 
     if (!isOnline) {
-      div.innerHTML = `V${idx + 1}<br><span class="valve-unknown">--</span>`;
+      div.innerHTML = `V${idx + 1}<br><span class="valve-unknown">--</span>${motorTag}`;
     } else if (!reporting) {
       // Its unit is offline: what it last said, not what it is now.
       div.innerHTML = `
         V${idx + 1}<br>
         <span class="valve-offline">OFFLINE</span>
-        ${open ? `<br><span class="valve-last">last: open</span>` : ""}
+        ${open ? `<br><span class="valve-last">last: open</span>` : ""}${motorTag}
       `;
     } else {
       div.innerHTML = `
         V${idx + 1}<br>
         <span class="${open ? "valve-open" : "valve-closed"}">
           ${open ? "OPEN" : "CLOSED"}
-        </span>
+        </span>${motorTag}
       `;
     }
 
