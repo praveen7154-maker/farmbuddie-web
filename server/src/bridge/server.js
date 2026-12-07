@@ -17,6 +17,7 @@ import { publishJson } from "./mqttBridge.js";
 import { normalizeFarmElectrical } from "./farmElectrical.js";
 import { isMainFarmer } from "./farmSms.js";
 import { validateSequences, loadValveSequences, saveValveSequences } from "./valveSequences.js";
+import { validateMotorNames, loadMotorNames, saveMotorNames } from "./motorNames.js";
 import { validPump, validatePresets, loadCyclicPresets, saveCyclicPresets } from "./cyclicPresets.js";
 import { db } from "../firebaseAdmin.js";
 import { createAnnouncementsModule } from "./announcements.js";
@@ -445,6 +446,45 @@ app.put("/farm/:farmId/valve-sequences", async (req, res) => {
     if (err && err.status) return res.status(err.status).json({ error: err.message });
     console.error("valve sequences save error:", err);
     return res.status(500).json({ error: "Failed to save valve sequences" });
+  }
+});
+
+/**
+ * GET /farm/:farmId/motor-names
+ * PUT /farm/:farmId/motor-names   body: { names: { "1": "Well", "2": "Pond" } }
+ * The farm's short motor names, shown by every phone on the farm instead of
+ * "Motor 1".."Motor 4" - see motorNames.js. PUT replaces them all (a motor
+ * left out, or blank, shows "Motor N" again). Same access rule as
+ * /valve-sequences.
+ */
+app.get("/farm/:farmId/motor-names", async (req, res) => {
+  const { farmId } = req.params;
+  if (!/^\d{1,6}$/.test(farmId)) return res.status(400).json({ error: "Invalid farmId" });
+  try {
+    if (!(await canAccessFarm(req.decodedToken, farmId))) {
+      return res.status(403).json({ error: "Not authorized for this farm" });
+    }
+    return res.json(await loadMotorNames(db, farmId));
+  } catch (err) {
+    console.error("motor names load error:", err);
+    return res.status(500).json({ error: "Failed to load motor names" });
+  }
+});
+
+app.put("/farm/:farmId/motor-names", async (req, res) => {
+  const { farmId } = req.params;
+  if (!/^\d{1,6}$/.test(farmId)) return res.status(400).json({ error: "Invalid farmId" });
+  try {
+    if (!(await canAccessFarm(req.decodedToken, farmId))) {
+      return res.status(403).json({ error: "Not authorized for this farm" });
+    }
+    const names = validateMotorNames(req.body?.names);
+    const who = req.decodedToken?.phone_number || req.decodedToken?.uid || null;
+    return res.json(await saveMotorNames(db, farmId, names, who));
+  } catch (err) {
+    if (err && err.status) return res.status(err.status).json({ error: err.message });
+    console.error("motor names save error:", err);
+    return res.status(500).json({ error: "Failed to save motor names" });
   }
 });
 
