@@ -11,18 +11,16 @@ import { createTnebSync, loadFarmElectrical } from "./farmElectrical.js";
 import { createSmsSync, loadMainFarmerNumber } from "./farmSms.js";
 import { db } from "../firebaseAdmin.js";
 import { normalizeMotorNum } from "./motorNumbers.js";
+import { isRetainedReplay as isReplayAfterSubscribe, dropReplay } from "./retainedReplay.js";
 
 let client = null;
-// When the bridge last (re)subscribed - see isRetainedReplay().
+// When the bridge last (re)subscribed - see retainedReplay.js.
 let subscribedAtMs = 0;
-const RETAINED_REPLAY_WINDOW_MS = 15 * 1000;
 
 // A retained message the broker hands over because the bridge just
-// (re)subscribed - not a new event. The retain flag alone can't say so:
-// some brokers keep it set on live forwards of a retained publish too,
-// which would skip every valves message. Only right after subscribing.
+// (re)subscribed - the farm's last report, not a new event.
 function isRetainedReplay(packet) {
-  return packet?.retain === true && Date.now() - subscribedAtMs < RETAINED_REPLAY_WINDOW_MS;
+  return isReplayAfterSubscribe(packet, subscribedAtMs);
 }
 
 /**
@@ -154,6 +152,11 @@ async function handleMessage(topic, messageBuf, packet) {
   // our own outgoing publish, not a device-originated event worth a
   // history row.
   if (leaf === "cmd") return;
+
+  // The hub's retained health, re-sent because this bridge just subscribed:
+  // its last report, maybe hours old (a switched-off farm showed Online after
+  // every bridge restart) - not stored, not mirrored, see retainedReplay.js.
+  if (isRetainedReplay(packet) && dropReplay(category)) return;
 
   let payload;
   try {
