@@ -135,7 +135,7 @@ test("motor node with no time for over 10 min: node_clock_missing once", () => {
   assert.deepEqual(out, []);
 });
 
-test("hub: units joining its WiFi with no mesh link after (hub 1.0.7+)", () => {
+test("hub: units joining its WiFi with no mesh link after (Dec 2026 hub firmware)", () => {
   const d = createFailureDetector();
   const t = 5_000_000;
   // Older hub firmware: no counter, nothing recorded.
@@ -150,7 +150,7 @@ test("hub: units joining its WiFi with no mesh link after (hub 1.0.7+)", () => {
   assert.deepEqual(kinds(d.onMessage("0002", "health_health", { device_uptime_sec: 30, mesh: { wifi_no_link: 1 } }, t + 1200000)), ["hub:hub_reboot"]);
 });
 
-test("motor node: its record of a cut-off from the hub, once per new record (motor-node 1.0.7+)", () => {
+test("motor node: its record of a cut-off from the hub, once per new record (Dec 2026 motor-node firmware)", () => {
   const d = createFailureDetector();
   // First status after a bridge restart only seeds - an old record isn't logged again.
   assert.deepEqual(d.onMessage("0002", "motor2_status", { device_uptime_sec: 9000,

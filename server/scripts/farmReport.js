@@ -105,7 +105,7 @@ async function main() {
       console.log(`  mesh              link drops ${m.drops ?? "-"}, joins ${m.joins ?? "-"}, dropped msgs ${m.inbox_dropped ?? "-"}, ` +
         `longest wait ${m.wait_max_ms ?? "-"} ms, longest loop stall ${m.loop_busy_max_ms ?? "-"} ms (last 5 min)`);
       // Units that joined the hub's WiFi but whose mesh link never followed -
-      // the hub didn't take the link (hub 1.0.7+, mesh_join_watch.h).
+      // the hub didn't take the link (hub firmware of Dec 2026, numbered 1.0.1 - mesh_join_watch.h).
       if (m.wifi_joins !== undefined) {
         console.log(`  WiFi joins        ${m.wifi_joins} since boot, ${m.wifi_no_link ?? 0} with no mesh link after` +
           `${m.wifi_no_link ? "   <-- the hub didn't take those links" : ""}`);
@@ -212,7 +212,7 @@ async function main() {
     }
     if (p.node_rssi_pct !== undefined) console.log(`  signal at hub     ${p.node_rssi_pct}%`);
     // WiFi mesh path now, and its record of the last cut-off from the hub
-    // (motor-node 1.0.7+): whether the hub's signal reached it meanwhile.
+    // (motor-node firmware of Dec 2026, numbered 1.0.1): whether the hub's signal reached it meanwhile.
     const ml = p.mesh_link && typeof p.mesh_link === "object" ? p.mesh_link : null;
     if (ml) {
       const via = ml.via === "hub" ? `straight to the hub${ml.hub_dbm ? ` (${ml.hub_dbm} dBm)` : ""}`

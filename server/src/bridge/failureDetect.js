@@ -86,7 +86,7 @@ export function createFailureDetector() {
         out.push({ farmId, unit: "hub", kind: "mesh_inbox_dropped", detail: { messages: inboxDropped - prev.inboxDropped } });
       }
       // Units that joined the hub's WiFi but whose mesh link never followed
-      // (hub firmware 1.0.7+, mesh_join_watch.h): the hub didn't take the link.
+      // (hub firmware of Dec 2026 - numbered 1.0.1 - mesh_join_watch.h): the hub didn't take the link.
       const noLink = num(mesh.wifi_no_link);
       if (sameBoot && noLink !== null && prev.wifiNoLink !== null && prev.wifiNoLink !== undefined && noLink > prev.wifiNoLink) {
         out.push({ farmId, unit: "hub", kind: "mesh_wifi_no_link", detail: { times: noLink - prev.wifiNoLink, last: num(mesh.wifi_no_link_last) } });
@@ -151,7 +151,7 @@ export function createFailureDetector() {
       out.push({ farmId, unit, kind: "node_mesh_restart", detail: {
         times: restarts - prev.restarts, hub_silent_sec: num(p.hub_silent_sec), peers: num(p.mesh_peers) } });
     }
-    // The unit's record of its last cut-off from the hub (motor-node 1.0.7+,
+    // The unit's record of its last cut-off from the hub (motor-node firmware of Dec 2026 - numbered 1.0.1 -
     // status mesh_link): logged when a new one appears. hub_dbm 0 = the hub's
     // AP never seen in its scans meanwhile (the hub's signal doesn't reach
     // it); any value = seen, and the link still didn't come (the hub didn't
