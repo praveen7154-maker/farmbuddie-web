@@ -134,3 +134,41 @@ test("motor node with no time for over 10 min: node_clock_missing once", () => {
   for (let m = 0; m <= 20; m++) out.push(...kinds(d2.onMessage("0002", "motor3_status", m === 0 ? { device_uptime_sec: 5000, ts: 1793000000 } : { device_uptime_sec: 5000 + m * 60 }, m * 60000)));
   assert.deepEqual(out, []);
 });
+
+test("hub: units joining its WiFi with no mesh link after (hub 1.0.7+)", () => {
+  const d = createFailureDetector();
+  const t = 5_000_000;
+  // Older hub firmware: no counter, nothing recorded.
+  assert.deepEqual(d.onMessage("0002", "health_health", { device_uptime_sec: 5000, mesh: { drops: 0 } }, t), []);
+  assert.deepEqual(d.onMessage("0002", "health_health", { device_uptime_sec: 5300, mesh: { drops: 0, wifi_joins: 3, wifi_no_link: 0 } }, t + 300000), []);
+  const r = d.onMessage("0002", "health_health", { device_uptime_sec: 5600,
+    mesh: { drops: 0, wifi_joins: 12, wifi_no_link: 8, wifi_no_link_last: 1192547057 } }, t + 600000);
+  assert.deepEqual(kinds(r), ["hub:mesh_wifi_no_link"]);
+  assert.deepEqual(r[0].detail, { times: 8, last: 1192547057 });
+  // Unchanged: nothing. After a hub reboot the counter starts again: not a new event.
+  assert.deepEqual(d.onMessage("0002", "health_health", { device_uptime_sec: 5900, mesh: { wifi_no_link: 8 } }, t + 900000), []);
+  assert.deepEqual(kinds(d.onMessage("0002", "health_health", { device_uptime_sec: 30, mesh: { wifi_no_link: 1 } }, t + 1200000)), ["hub:hub_reboot"]);
+});
+
+test("motor node: its record of a cut-off from the hub, once per new record (motor-node 1.0.7+)", () => {
+  const d = createFailureDetector();
+  // First status after a bridge restart only seeds - an old record isn't logged again.
+  assert.deepEqual(d.onMessage("0002", "motor2_status", { device_uptime_sec: 9000,
+    mesh_link: { via: "hub", hub_dbm: -48, cut_s: 600, cut_rebuilds: 4, cut_hub_dbm: 0 } }, 0), []);
+  assert.deepEqual(d.onMessage("0002", "motor2_status", { device_uptime_sec: 9300,
+    mesh_link: { via: "hub", hub_dbm: -47, cut_s: 600, cut_rebuilds: 4, cut_hub_dbm: 0 } }, 300000), []);
+  const r = d.onMessage("0002", "motor2_status", { device_uptime_sec: 10500,
+    mesh_link: { via: 1365101945, cut_s: 1140, cut_rebuilds: 9, cut_hub_dbm: -71 } }, 600000);
+  assert.deepEqual(kinds(r), ["MOTOR_2:node_cut_off"]);
+  assert.deepEqual(r[0].detail, { s: 1140, rebuilds: 9, hub_dbm: -71 });
+  // Same record in later statuses: once.
+  assert.deepEqual(d.onMessage("0002", "motor2_status", { device_uptime_sec: 10800,
+    mesh_link: { via: "hub", cut_s: 1140, cut_rebuilds: 9, cut_hub_dbm: -71 } }, 900000), []);
+  // A unit's first cut-off since the bridge saw it (no record before): logged.
+  assert.deepEqual(d.onMessage("0002", "motor3_status", { device_uptime_sec: 9000, mesh_link: { via: "hub" } }, 0), []);
+  assert.deepEqual(kinds(d.onMessage("0002", "motor3_status", { device_uptime_sec: 9300,
+    mesh_link: { via: "hub", cut_s: 75, cut_rebuilds: 0, cut_hub_dbm: -60 } }, 300000)), ["MOTOR_3:node_cut_off"]);
+  // LoRa unit (no mesh_link): nothing.
+  assert.deepEqual(d.onMessage("0003", "motor2_status", { device_uptime_sec: 9000 }, 0), []);
+  assert.deepEqual(d.onMessage("0003", "motor2_status", { device_uptime_sec: 9300 }, 300000), []);
+});

@@ -104,10 +104,16 @@ async function main() {
       const m = h.mesh;
       console.log(`  mesh              link drops ${m.drops ?? "-"}, joins ${m.joins ?? "-"}, dropped msgs ${m.inbox_dropped ?? "-"}, ` +
         `longest wait ${m.wait_max_ms ?? "-"} ms, longest loop stall ${m.loop_busy_max_ms ?? "-"} ms (last 5 min)`);
+      // Units that joined the hub's WiFi but whose mesh link never followed -
+      // the hub didn't take the link (hub 1.0.7+, mesh_join_watch.h).
+      if (m.wifi_joins !== undefined) {
+        console.log(`  WiFi joins        ${m.wifi_joins} since boot, ${m.wifi_no_link ?? 0} with no mesh link after` +
+          `${m.wifi_no_link ? "   <-- the hub didn't take those links" : ""}`);
+      }
       // Which device linked / dropped last: painlessMesh's node id is the
       // last 4 bytes of its WiFi MAC - matched to a unit that reported that
       // MAC (its station MAC, or the AP one, +1), else shown as the MAC end.
-      for (const [what, id] of [["linked", m.last_join], ["dropped", m.last_drop]]) {
+      for (const [what, id] of [["linked", m.last_join], ["dropped", m.last_drop], ["no link", m.wifi_no_link_last]]) {
         if (!id) continue;
         const hex = (Number(id) >>> 0).toString(16).padStart(8, "0").toUpperCase();
         const near = [hex, ((Number(id) - 1) >>> 0).toString(16).padStart(8, "0").toUpperCase()];
@@ -205,6 +211,20 @@ async function main() {
         `mesh rebuilt ${p.mesh_restarts} time(s) since boot`);
     }
     if (p.node_rssi_pct !== undefined) console.log(`  signal at hub     ${p.node_rssi_pct}%`);
+    // WiFi mesh path now, and its record of the last cut-off from the hub
+    // (motor-node 1.0.7+): whether the hub's signal reached it meanwhile.
+    const ml = p.mesh_link && typeof p.mesh_link === "object" ? p.mesh_link : null;
+    if (ml) {
+      const via = ml.via === "hub" ? `straight to the hub${ml.hub_dbm ? ` (${ml.hub_dbm} dBm)` : ""}`
+        : ml.via ? `through unit ${ml.via} (MAC ..:${(Number(ml.via) >>> 0).toString(16).padStart(8, "0").toUpperCase().match(/../g).join(":")})`
+        : "no link";
+      console.log(`  link now          ${via}`);
+      if (ml.cut_s) {
+        console.log(`  last cut off      ${dur(ml.cut_s)} from the hub, ${ml.cut_rebuilds ?? "-"} link rebuild(s) - hub's signal ` +
+          (ml.cut_hub_dbm ? `seen at ${ml.cut_hub_dbm} dBm at best (it reached this unit; the link wasn't taken)`
+                          : "never seen (it doesn't reach this unit where it stands)"));
+      }
+    }
     if (p.lora) console.log(`  lora              ${p.lora.kbps ?? "-"} kbps, channel ${p.lora.ch ?? "-"}, module ${p.lora.cfg ?? "-"}, hub heard at ${p.lora.hub_dbm != null ? `${p.lora.hub_dbm} dBm` : "-"}${p.lora.scan ? ", LOOKING FOR THE HUB (other speed)" : ""}`);
     console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${p.rtc ? `  clock chip: ${p.rtc === "not_found" ? "NOT FOUND (check the DS3231 module)" : p.rtc}` : ""}`);
   }

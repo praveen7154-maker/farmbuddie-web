@@ -20,11 +20,16 @@
 //   hub_crash         the hub's last crash (core dump summary, as node_crash)
 //   mesh_link_drops   painlessMesh links dropped since the last health report
 //   mesh_inbox_dropped node messages the hub dropped, its main loop too far behind
+//   mesh_wifi_no_link a unit joined the hub's WiFi but its mesh link never
+//                     followed - the hub didn't take it (hub 1.0.7+)
 //   node_offline / node_online   the hub's online flag for a motor node
 //   node_reboot       a motor node's uptime went back - reset_reason, restart_cause
 //   node_crash        a motor node's last crash (core dump summary - decode
 //                     the addresses with addr2line against that build)
 //   node_mesh_restart a motor node rebuilt its mesh link (hub lost / one-way link)
+//   node_cut_off      a motor node's record of being cut off from the hub: how
+//                     long, rebuilds, and the hub's signal at best in its scans
+//                     (0 = never seen) (motor-node 1.0.7+)
 //   node_clock_missing a motor node has reported no time for over 10 min -
 //                     its clock chip (DS3231) is missing / unreadable ("rtc")
 //   lora_module       the hub's LoRa module doesn't answer, isn't plugged in

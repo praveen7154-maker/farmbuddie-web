@@ -85,6 +85,12 @@ export function createFailureDetector() {
       if (sameBoot && inboxDropped !== null && prev.inboxDropped !== null && inboxDropped > prev.inboxDropped) {
         out.push({ farmId, unit: "hub", kind: "mesh_inbox_dropped", detail: { messages: inboxDropped - prev.inboxDropped } });
       }
+      // Units that joined the hub's WiFi but whose mesh link never followed
+      // (hub firmware 1.0.7+, mesh_join_watch.h): the hub didn't take the link.
+      const noLink = num(mesh.wifi_no_link);
+      if (sameBoot && noLink !== null && prev.wifiNoLink !== null && prev.wifiNoLink !== undefined && noLink > prev.wifiNoLink) {
+        out.push({ farmId, unit: "hub", kind: "mesh_wifi_no_link", detail: { times: noLink - prev.wifiNoLink, last: num(mesh.wifi_no_link_last) } });
+      }
     }
     // LoRa radio: a module whose settings can't be set (or that doesn't
     // answer) - once per boot; a speed change that the hub had to undo
@@ -104,7 +110,8 @@ export function createFailureDetector() {
       if (change) loraChange = change;
     }
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
-      drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null, loraModuleNoted, loraChange };
+      drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
+      wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, loraModuleNoted, loraChange };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
@@ -144,6 +151,17 @@ export function createFailureDetector() {
       out.push({ farmId, unit, kind: "node_mesh_restart", detail: {
         times: restarts - prev.restarts, hub_silent_sec: num(p.hub_silent_sec), peers: num(p.mesh_peers) } });
     }
+    // The unit's record of its last cut-off from the hub (motor-node 1.0.7+,
+    // status mesh_link): logged when a new one appears. hub_dbm 0 = the hub's
+    // AP never seen in its scans meanwhile (the hub's signal doesn't reach
+    // it); any value = seen, and the link still didn't come (the hub didn't
+    // take it - see the hub's mesh_wifi_no_link).
+    const ml = p.mesh_link && typeof p.mesh_link === "object" ? p.mesh_link : null;
+    const cutKey = ml && num(ml.cut_s) ? `${ml.cut_s}/${ml.cut_rebuilds}/${ml.cut_hub_dbm}` : null;
+    if (sameBoot && cutKey && prev.cutKey !== undefined && cutKey !== prev.cutKey) {
+      out.push({ farmId, unit, kind: "node_cut_off", detail: {
+        s: num(ml.cut_s), rebuilds: num(ml.cut_rebuilds), hub_dbm: num(ml.cut_hub_dbm) } });
+    }
     // No time (ts 0) for over NODE_CLOCK_MISSING_MS: its clock chip is
     // missing or unreadable (the hub sends set_time within 30 s otherwise).
     // Once per episode - the time coming back ends it.
@@ -162,7 +180,7 @@ export function createFailureDetector() {
       clockNoted = false;
     }
     f.nodes.set(unit, { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), crash: crash || (prev ? prev.crash : null), restarts,
-      noTimeSince, clockNoted });
+      noTimeSince, clockNoted, cutKey: cutKey ?? (prev && prev.cutKey !== undefined ? prev.cutKey : null) });
   }
 
   return {
