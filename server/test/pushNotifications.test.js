@@ -53,6 +53,8 @@ test("dry-run recovery giving up is pushed, with its own text", () => {
   assert.equal(isPushWorthy({ event: 80, fault: 0, valve: 6 }), true);
   assert.match(buildNotification("n", 1, { event: 80, fault: 0, valve: 6 }).body, /Valve 6 did not open - the motor was stopped/);
   assert.match(buildNotification("n", 1, { event: 80, fault: 0 }).body, /no valve opened/);
+  assert.equal(isPushWorthy({ event: 81, fault: 0 }), true);
+  assert.match(buildNotification("n", 2, { event: 81, fault: 0 }).body, /no contact with the master unit for 15 minutes/);
 });
 
 test("the motor not starting (fault 8) is pushed as its own fault, not a dry run", () => {
