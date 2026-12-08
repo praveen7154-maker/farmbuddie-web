@@ -4,6 +4,7 @@
 export const HUB_SILENCE_MS = 15 * 60 * 1000;   // idle hubs send status every 10 min, health every 5
 const FRESH_BOOT_SEC = 15 * 60;
 const LOOP_STALL_MS = 30 * 1000;
+const MESH_SLOW_UPDATE_MS = 10 * 1000;   // one mesh.update() this long: the mesh task got stuck
 const LOW_BLOCK_BYTES = 30 * 1024;
 const NODE_CLOCK_MISSING_MS = 10 * 60 * 1000;   // a node with no time this long has a clock chip problem
 
@@ -47,7 +48,9 @@ export function createFailureDetector() {
       if (rebooted) {
         out.push({ farmId, unit: "hub", kind: "hub_reboot", detail: {
           reset_reason: p.reset_reason || null, restart_cause: p.restart_cause || null, fw,
-          uptime_before_s: prev ? prev.up : null, uptime_s: up } });
+          uptime_before_s: prev ? prev.up : null, uptime_s: up,
+          // After a freeze: what ran on each CPU and who held the mesh lock.
+          ...(typeof p.wdt_note === "string" && p.wdt_note ? { wdt_note: p.wdt_note } : {}) } });
       }
     }
     const sameBoot = prev && up !== null && !rebooted;
@@ -85,6 +88,14 @@ export function createFailureDetector() {
       if (sameBoot && inboxDropped !== null && prev.inboxDropped !== null && inboxDropped > prev.inboxDropped) {
         out.push({ farmId, unit: "hub", kind: "mesh_inbox_dropped", detail: { messages: inboxDropped - prev.inboxDropped } });
       }
+      // The mesh task stuck (hub firmware after 1.0.1): sends skipped
+      // because the mesh lock stayed busy over 2 s, or one update over 10 s.
+      const skips = num(mesh.busy_skips), updateMax = num(mesh.update_max_ms);
+      const newSkips = sameBoot && skips !== null && prev.busySkips != null && skips > prev.busySkips ? skips - prev.busySkips : 0;
+      if (newSkips > 0 || (updateMax !== null && updateMax >= MESH_SLOW_UPDATE_MS)) {
+        out.push({ farmId, unit: "hub", kind: "mesh_busy", detail: {
+          skipped: newSkips, update_max_ms: updateMax, lock_wait_max_ms: num(mesh.lock_wait_max_ms) } });
+      }
       // Units that joined the hub's WiFi but whose mesh link never followed
       // (hub firmware of Dec 2026 - numbered 1.0.1 - mesh_join_watch.h): the hub didn't take the link.
       const noLink = num(mesh.wifi_no_link);
@@ -111,7 +122,7 @@ export function createFailureDetector() {
     }
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
-      wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, loraModuleNoted, loraChange };
+      wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
@@ -164,15 +175,20 @@ export function createFailureDetector() {
     }
     // No time (ts 0) for over NODE_CLOCK_MISSING_MS: its clock chip is
     // missing or unreadable (the hub sends set_time within 30 s otherwise).
-    // Once per episode - the time coming back ends it.
+    // Motor-node firmware after 1.0.1 keeps the hub's time in memory
+    // without the chip ("rtc_soft"), so its ts isn't 0 - the chip still
+    // counts as missing while the status says "not_found". Once per
+    // episode - the time (and the chip) coming back ends it.
     const ts = num(p.ts);
+    const chipMissing = p.rtc === "not_found";
     let noTimeSince = prev ? prev.noTimeSince : null;
     let clockNoted = prev ? prev.clockNoted : false;
-    if (ts === 0) {
+    if (ts === 0 || chipMissing) {
       if (noTimeSince === null || noTimeSince === undefined) noTimeSince = atMs;
       if (!clockNoted && atMs - noTimeSince >= NODE_CLOCK_MISSING_MS) {
         out.push({ farmId, unit, kind: "node_clock_missing", detail: {
-          rtc: typeof p.rtc === "string" ? p.rtc : null, minutes: Math.round((atMs - noTimeSince) / 60000) } });
+          rtc: typeof p.rtc === "string" ? p.rtc : null, minutes: Math.round((atMs - noTimeSince) / 60000),
+          ...(p.rtc_soft ? { on_hub_time: ts !== null && ts > 0 } : {}) } });
         clockNoted = true;
       }
     } else if (ts !== null) {

@@ -95,6 +95,9 @@ async function main() {
     const h = health.payload;
     console.log(`  firmware          ${h.fw_version || "-"} (board ${h.board || "-"})`);
     console.log(`  up since boot     ${dur(h.device_uptime_sec)} - last reset: ${h.reset_reason || "-"}${h.restart_cause ? ` / ${h.restart_cause}` : ""}`);
+    // After a freeze (task-watchdog reset): what each CPU ran and who held
+    // the mesh lock then (hub firmware after 1.0.1).
+    if (h.wdt_note) console.log(`  at the freeze     ${h.wdt_note}`);
     console.log(`  link              ${h.transport || "-"}, signal ${h.signal_pct ?? "-"}%, server connects since boot ${h.mqtt_connects ?? "-"}, modem resets ${h.modem_resets ?? "-"}`);
     if (h.crash) console.log(`  last crash        ${h.crash}`);
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
@@ -104,6 +107,13 @@ async function main() {
       const m = h.mesh;
       console.log(`  mesh              link drops ${m.drops ?? "-"}, joins ${m.joins ?? "-"}, dropped msgs ${m.inbox_dropped ?? "-"}, ` +
         `longest wait ${m.wait_max_ms ?? "-"} ms, longest loop stall ${m.loop_busy_max_ms ?? "-"} ms (last 5 min)`);
+      // The mesh task (hub firmware after 1.0.1): its longest single
+      // update and the longest a send waited for it (last 5 min); sends
+      // skipped because it stayed busy over 2 s (since boot).
+      if (m.update_max_ms !== undefined) {
+        console.log(`  mesh task         longest update ${m.update_max_ms} ms, longest send wait ${m.lock_wait_max_ms ?? "-"} ms (last 5 min), ` +
+          `sends skipped (mesh busy) ${m.busy_skips ?? 0} since boot${m.busy_skips ? "   <-- the mesh task got stuck" : ""}`);
+      }
       // Units that joined the hub's WiFi but whose mesh link never followed -
       // the hub didn't take the link (hub firmware of Dec 2026, numbered 1.0.1 - mesh_join_watch.h).
       if (m.wifi_joins !== undefined) {
@@ -226,7 +236,13 @@ async function main() {
       }
     }
     if (p.lora) console.log(`  lora              ${p.lora.kbps ?? "-"} kbps, channel ${p.lora.ch ?? "-"}, module ${p.lora.cfg ?? "-"}, hub heard at ${p.lora.hub_dbm != null ? `${p.lora.hub_dbm} dBm` : "-"}${p.lora.scan ? ", LOOKING FOR THE HUB (other speed)" : ""}`);
-    console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${p.rtc ? `  clock chip: ${p.rtc === "not_found" ? "NOT FOUND (check the DS3231 module)" : p.rtc}` : ""}`);
+    // rtc_soft (motor-node firmware after 1.0.1): with the chip
+    // missing it keeps the hub's time in memory (lost at a restart, sent again).
+    const chip = !p.rtc ? ""
+      : p.rtc !== "not_found" ? `  clock chip: ${p.rtc}`
+      : p.rtc_soft ? `  clock chip: NOT FOUND (check the DS3231 module) - ${p.ts ? "running on the hub's time meanwhile" : "waiting for the hub's time"}`
+      : "  clock chip: NOT FOUND (check the DS3231 module)";
+    console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${chip}`);
   }
 
   // ---- failures ----

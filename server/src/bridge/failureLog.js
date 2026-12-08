@@ -22,6 +22,10 @@
 //   mesh_inbox_dropped node messages the hub dropped, its main loop too far behind
 //   mesh_wifi_no_link a unit joined the hub's WiFi but its mesh link never
 //                     followed - the hub didn't take it (hub, Dec 2026 firmware)
+//   mesh_busy         the hub's mesh task got stuck: sends skipped because the
+//                     mesh lock stayed busy over 2 s, or one update over 10 s
+//                     (hub, Dec 2026 firmware). A freeze that reset the hub
+//                     is a hub_reboot with restart_cause wdt_* and wdt_note.
 //   node_offline / node_online   the hub's online flag for a motor node
 //   node_reboot       a motor node's uptime went back - reset_reason, restart_cause
 //   node_crash        a motor node's last crash (core dump summary - decode

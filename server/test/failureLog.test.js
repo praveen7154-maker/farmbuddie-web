@@ -150,6 +150,49 @@ test("hub: units joining its WiFi with no mesh link after (Dec 2026 hub firmware
   assert.deepEqual(kinds(d.onMessage("0002", "health_health", { device_uptime_sec: 30, mesh: { wifi_no_link: 1 } }, t + 1200000)), ["hub:hub_reboot"]);
 });
 
+test("motor node keeping the hub's time without its chip (rtc_soft): the missing chip still logged once", () => {
+  const d = createFailureDetector();
+  const st = (ts, at, extra = {}) => d.onMessage("0002", "motor2_status", { device_uptime_sec: 1000 + at / 1000, ts, ...extra }, at);
+  const found = [];
+  // ts 0 for a status, then the hub's time - the chip is still missing.
+  for (let m = 0; m <= 30; m++) {
+    for (const x of st(m === 0 ? 0 : 1793000000 + m * 60, m * 60000, { rtc: "not_found", rtc_soft: 1 })) found.push({ m, x });
+  }
+  assert.deepEqual(found.map((f) => `${f.m}:${f.x.kind}`), ["10:node_clock_missing"]);
+  assert.deepEqual(found[0].x.detail, { rtc: "not_found", minutes: 10, on_hub_time: true });
+  // The module pushed back in: the status says nothing about the chip - episode over.
+  assert.deepEqual(st(1793002000, 31 * 60000), []);
+  const again = [];
+  for (let m = 32; m <= 45; m++) again.push(...kinds(st(1793002000 + m * 60, m * 60000, { rtc: "not_found", rtc_soft: 1 })));
+  assert.deepEqual(again, ["MOTOR_2:node_clock_missing"]);
+});
+
+test("hub: a freeze's note rides on hub_reboot; a stuck mesh task is logged as mesh_busy (Dec 2026 hub firmware)", () => {
+  const d = createFailureDetector();
+  const t = 5_000_000;
+  const note = "cpu0 IDLE0, cpu1 IDLE1; mesh lock: mesh in update() 91 s";
+  assert.deepEqual(d.onMessage("0002", "health_health", { device_uptime_sec: 9000, mesh: { busy_skips: 0, update_max_ms: 40 } }, t), []);
+  const r = d.onMessage("0002", "health_health", { device_uptime_sec: 20, reset_reason: "task_watchdog",
+    restart_cause: "wdt_mesh", wdt_note: note, mesh: { busy_skips: 0, update_max_ms: 30 } }, t + 300000);
+  assert.deepEqual(kinds(r), ["hub:hub_reboot"]);
+  assert.equal(r[0].detail.wdt_note, note);
+  assert.equal(r[0].detail.restart_cause, "wdt_mesh");
+  // Sends skipped since the last report: logged with how many.
+  const b = d.onMessage("0002", "health_health", { device_uptime_sec: 320,
+    mesh: { busy_skips: 7, update_max_ms: 48000, lock_wait_max_ms: 2000 } }, t + 600000);
+  assert.deepEqual(kinds(b), ["hub:mesh_busy"]);
+  assert.deepEqual(b[0].detail, { skipped: 7, update_max_ms: 48000, lock_wait_max_ms: 2000 });
+  // Quiet again: nothing.
+  assert.deepEqual(d.onMessage("0002", "health_health", { device_uptime_sec: 620, mesh: { busy_skips: 7, update_max_ms: 35, lock_wait_max_ms: 0 } }, t + 900000), []);
+  // One very long update, no send hit it: still logged.
+  assert.deepEqual(kinds(d.onMessage("0002", "health_health", { device_uptime_sec: 920, mesh: { busy_skips: 7, update_max_ms: 12000 } }, t + 1200000)), ["hub:mesh_busy"]);
+  // Older firmware (no fields) and no wdt_note: nothing extra.
+  const d2 = createFailureDetector();
+  assert.deepEqual(d2.onMessage("0002", "health_health", { device_uptime_sec: 9000, mesh: { drops: 0 } }, t), []);
+  const r2 = d2.onMessage("0002", "health_health", { device_uptime_sec: 20, reset_reason: "power_on", mesh: { drops: 0 } }, t + 300000);
+  assert.equal(r2[0].detail.wdt_note, undefined);
+});
+
 test("motor node: its record of a cut-off from the hub, once per new record (Dec 2026 motor-node firmware)", () => {
   const d = createFailureDetector();
   // First status after a bridge restart only seeds - an old record isn't logged again.
