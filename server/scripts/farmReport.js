@@ -227,7 +227,7 @@ async function main() {
     if (ml) {
       const via = ml.via === "hub" ? `straight to the hub${ml.hub_dbm ? ` (${ml.hub_dbm} dBm)` : ""}`
         : ml.via ? `through unit ${ml.via} (MAC ..:${(Number(ml.via) >>> 0).toString(16).padStart(8, "0").toUpperCase().match(/../g).join(":")})` +
-          // motor-node firmware after 1.0.2: the hub's AP in its own scans while linked through another unit
+          // motor-node firmware 1.0.3: the hub's AP in its own scans while linked through another unit
           (ml.hub_dbm ? ` - hears the hub itself at ${ml.hub_dbm} dBm` : "")
         : "no link";
       console.log(`  link now          ${via}`);
