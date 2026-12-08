@@ -226,9 +226,15 @@ async function main() {
     const ml = p.mesh_link && typeof p.mesh_link === "object" ? p.mesh_link : null;
     if (ml) {
       const via = ml.via === "hub" ? `straight to the hub${ml.hub_dbm ? ` (${ml.hub_dbm} dBm)` : ""}`
-        : ml.via ? `through unit ${ml.via} (MAC ..:${(Number(ml.via) >>> 0).toString(16).padStart(8, "0").toUpperCase().match(/../g).join(":")})`
+        : ml.via ? `through unit ${ml.via} (MAC ..:${(Number(ml.via) >>> 0).toString(16).padStart(8, "0").toUpperCase().match(/../g).join(":")})` +
+          // motor-node firmware after 1.0.2: the hub's AP in its own scans while linked through another unit
+          (ml.hub_dbm ? ` - hears the hub itself at ${ml.hub_dbm} dBm` : "")
         : "no link";
       console.log(`  link now          ${via}`);
+      // Links moved straight to the hub (from a relay) since its restart, and tries that didn't link.
+      if (ml.moves || ml.move_fails) {
+        console.log(`  moved to the hub  ${ml.moves ?? 0} time(s) since boot${ml.move_fails ? `, ${ml.move_fails} try(ies) not linked   <-- the hub refused or didn't answer` : ""}`);
+      }
       if (ml.cut_s) {
         console.log(`  last cut off      ${dur(ml.cut_s)} from the hub, ${ml.cut_rebuilds ?? "-"} link rebuild(s) - hub's signal ` +
           (ml.cut_hub_dbm ? `seen at ${ml.cut_hub_dbm} dBm at best (it reached this unit; the link wasn't taken)`
