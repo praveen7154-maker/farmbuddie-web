@@ -88,7 +88,7 @@ export function createFailureDetector() {
       if (sameBoot && inboxDropped !== null && prev.inboxDropped !== null && inboxDropped > prev.inboxDropped) {
         out.push({ farmId, unit: "hub", kind: "mesh_inbox_dropped", detail: { messages: inboxDropped - prev.inboxDropped } });
       }
-      // The mesh task stuck (hub firmware after 1.0.1): sends skipped
+      // The mesh task stuck (hub firmware 1.0.2): sends skipped
       // because the mesh lock stayed busy over 2 s, or one update over 10 s.
       const skips = num(mesh.busy_skips), updateMax = num(mesh.update_max_ms);
       const newSkips = sameBoot && skips !== null && prev.busySkips != null && skips > prev.busySkips ? skips - prev.busySkips : 0;
@@ -175,7 +175,7 @@ export function createFailureDetector() {
     }
     // No time (ts 0) for over NODE_CLOCK_MISSING_MS: its clock chip is
     // missing or unreadable (the hub sends set_time within 30 s otherwise).
-    // Motor-node firmware after 1.0.1 keeps the hub's time in memory
+    // Motor-node firmware 1.0.2 keeps the hub's time in memory
     // without the chip ("rtc_soft"), so its ts isn't 0 - the chip still
     // counts as missing while the status says "not_found". Once per
     // episode - the time (and the chip) coming back ends it.
