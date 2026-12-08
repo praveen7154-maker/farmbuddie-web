@@ -34,6 +34,7 @@ const ERROR_TEXT = {
   chunked_not_supported: "Download server used chunked transfer",
   too_many_redirects: "Too many redirects on the download link",
   connect_failed: "Couldn't reach the download server",
+  connect_no_memory: "Hub had no free memory for the download connection - it restarted, resend",
   no_response: "Download server didn't answer",
   // Node images - hub staging step and the units themselves.
   no_units: "This farm has no unit of this kind - nothing to update",
