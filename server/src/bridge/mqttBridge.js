@@ -3,6 +3,7 @@ import { config } from "../config.js";
 import { valvesChangeKey } from "./valvesChange.js";
 import { insertEvent } from "./postgres.js";
 import { noteDeviceMessage } from "./failureLog.js";
+import { noteCommandSent, noteCommandReply } from "./cmdLog.js";
 import { mirrorStatus, mirrorHealth, mirrorValves } from "./firestoreMirror.js";
 import { sendAlertPush } from "./pushNotifications.js";
 import { broadcastToFarm, rememberValves } from "./liveGateway.js";
@@ -150,8 +151,12 @@ async function handleMessage(topic, messageBuf, packet) {
   // delivers a publisher its own message back when it's also a
   // subscriber to a matching topic. Skip cmd entirely: it's an echo of
   // our own outgoing publish, not a device-originated event worth a
-  // history row.
-  if (leaf === "cmd") return;
+  // history row. Its time is noted, though: the device's answer is timed
+  // against it (cmdLog.js - the farm report's APP COMMANDS).
+  if (leaf === "cmd") {
+    if (category === "motor" && !isRetainedReplay(packet)) noteCommandSent(farmId, motorNum, messageBuf);
+    return;
+  }
 
   // The hub's retained health, re-sent because this bridge just subscribed:
   // its last report, maybe hours old (a switched-off farm showed Online after
@@ -166,6 +171,8 @@ async function handleMessage(topic, messageBuf, packet) {
     payload = { raw: messageBuf.toString() };
   }
 
+  // Not awaited: the reply goes on to the phones without waiting for this row.
+  if (category === "motor" && leaf === "response") noteCommandReply(farmId, motorNum, payload);
   if (category === "motor" && leaf === "response" && deviceReplyHandler && deviceReplyHandler(farmId, nodeId, payload)) {
     return;
   }

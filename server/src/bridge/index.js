@@ -1,6 +1,7 @@
 import { config } from "../config.js";
 import { ensureSchema, startRetentionCleanup } from "./postgres.js";
 import { ensureFailureSchema, cleanupOldFailures } from "./failureLog.js";
+import { ensureCmdSchema, startCmdLog } from "./cmdLog.js";
 import { ensureFarmConfigCacheSchema } from "./farmConfigCache.js";
 import { connectBridge, publishCommand, setOtaStatusHandler, setHubSeenHandler, setDeviceReplyHandler } from "./mqttBridge.js";
 import { ensureOtaSchema } from "./otaStore.js";
@@ -29,11 +30,13 @@ async function main() {
   await ensureProductionSchema();
   await ensureNdviSchema();
   await ensureFailureSchema();
+  await ensureCmdSchema();
   setOtaStatusHandler(ota.handleOtaStatus);
   setHubSeenHandler(ota.handleHubSeen);
   setDeviceReplyHandler(eventLog.handleResponse);
   startRetentionCleanup();
   setInterval(cleanupOldFailures, 60 * 60 * 1000);   // failure log: one year (failureLog.js)
+  startCmdLog();   // how long each command took to answer (cmdLog.js)
   broadcast.startScheduler();
   reports.startRollUp();
   startFarmerDocCacheRefresh();

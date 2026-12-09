@@ -45,6 +45,42 @@ const dur = (sec) => {
   return `${(s / 86400).toFixed(1)} days`;
 };
 
+// A motor's current as the app shows it: the last status now, and over the
+// window how often it was running with no current (a sensor / CT problem,
+// or a start that didn't take) or stopped with current flowing (a run the
+// app didn't know about). Status "i" in amps per phase, "state" 1 = running.
+async function currentCheck(eventType, prefix = "current") {
+  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(18)}`;
+  const { rows } = await pool.query(
+    `SELECT payload->'state' AS state, payload->'i' AS i, payload->'v' AS v, recorded_at FROM device_events
+      WHERE farm_id = $1 AND event_type = $2 AND NOT (payload ? 'event')
+        AND recorded_at > now() - make_interval(days => $3) ORDER BY recorded_at`, [farmId, eventType, days]);
+  const amps = (i) => (i && typeof i === "object" ? Math.max(Number(i.r) || 0, Number(i.y) || 0, Number(i.b) || 0) : null);
+  const three = (o, unit) => (o && typeof o === "object" ? `${[o.r, o.y, o.b].map((x) => (x == null ? "-" : Number(x).toFixed(unit === "A" ? 1 : 0))).join("/")} ${unit}` : "-");
+  const lines = [];
+  const last = rows[rows.length - 1];
+  if (last) {
+    const st = Number(last.state);
+    lines.push(`${tag("now")}${st === 1 ? "RUNNING" : st === 2 ? "STARTING" : "stopped"}, I ${three(last.i, "A")}, V ${three(last.v, "V")} (status ${ago(last.recorded_at)})`);
+  }
+  let run = 0, runNoI = 0, stopI = 0, sum = 0, lo = Infinity, hi = 0, lastNoI = null, lastStopI = null;
+  for (const r of rows) {
+    const a = amps(r.i);
+    if (a == null) continue;
+    if (Number(r.state) === 1) {
+      run++;
+      if (a < 0.5) { runNoI++; lastNoI = r.recorded_at; } else { sum += a; lo = Math.min(lo, a); hi = Math.max(hi, a); }
+    } else if (Number(r.state) === 0 && a > 1) { stopI++; lastStopI = r.recorded_at; }
+  }
+  if (run) {
+    const good = run - runNoI;
+    lines.push(`${tag("running")}${run} status(es) while running${good ? ` - ${(sum / good).toFixed(1)} A typical, ${lo.toFixed(1)}-${hi.toFixed(1)} A` : ""}` +
+      `${runNoI ? `, ${runNoI} with NO current (last ${ist(lastNoI)})   <-- running in the app, no current measured` : ""}`);
+  }
+  if (stopI) lines.push(`${tag("stopped")}${stopI} status(es) showed stopped with current flowing (last ${ist(lastStopI)})   <-- the app said stopped`);
+  return lines;
+}
+
 async function latest(eventType, extraWhere = "") {
   const { rows } = await pool.query(
     `SELECT payload, recorded_at FROM device_events
@@ -179,6 +215,7 @@ async function main() {
     console.log("  no health report in the last 15 days");
   }
   if (status?.payload?.motor_nodes) console.log(`  node flags        ${JSON.stringify(status.payload.motor_nodes)}`);
+  for (const l of await currentCheck("motor1_status", "motor 1")) console.log(l);
 
   // ---- valve units (the hub's valves topic snapshot) ----
   {
@@ -275,6 +312,46 @@ async function main() {
       : p.rtc_soft ? `  clock chip: NOT FOUND (check the DS3231 module) - ${p.ts ? "running on the hub's time meanwhile" : "waiting for the hub's time"}`
       : "  clock chip: NOT FOUND (check the DS3231 module)";
     console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${chip}`);
+    for (const l of await currentCheck(et)) console.log(l);
+  }
+
+  // ---- commands: how long each took to answer (src/bridge/cmdLog.js) ----
+  // Timed at this server, from the command (an app tap, the app's get_status
+  // every 60 s while it's on screen, this server's set_time) to the unit's
+  // answer. Over 10 s the farmer waits; no answer, the farmer saw nothing.
+  console.log(`\nCOMMANDS - last ${days} day(s) (timed at the server: command -> the unit's answer)`);
+  try {
+    const { rows: cs } = await pool.query(
+      `SELECT motor, cmd, src, sent_at, reply_ms, ok, error, app_delay_s FROM cmd_replies
+        WHERE farm_id = $1 AND sent_at > now() - make_interval(days => $2) ORDER BY sent_at`, [farmId, days]);
+    const s1 = (ms) => (ms == null ? "-" : `${(ms / 1000).toFixed(1)} s`);
+    if (!cs.length) console.log("  none recorded in the window");
+    for (const m of [...new Set(cs.map((c) => c.motor))].sort((a, b) => a - b)) {
+      const mine = cs.filter((c) => c.motor === m);
+      const t = mine.filter((c) => c.reply_ms != null).map((c) => c.reply_ms).sort((a, b) => a - b);
+      const q = (f) => (t.length ? t[Math.min(t.length - 1, Math.floor(f * t.length))] : null);
+      const none = mine.length - t.length;
+      const slow = t.filter((x) => x > 10000).length;
+      console.log(`  Motor ${m}${m === 1 ? " (master)" : " (unit)  "}  ${mine.length} sent, ${t.length} answered - typical ${s1(q(0.5))}, 9 in 10 within ${s1(q(0.9))}, slowest ${s1(t[t.length - 1])}` +
+        `${slow ? `, ${slow} over 10 s` : ""}${none ? `, ${none} NO ANSWER   <-- the farmer saw nothing` : ""}`);
+    }
+    const refused = {};
+    for (const c of cs) if (c.ok === false) refused[`${c.cmd} (${c.error || "?"})`] = (refused[`${c.cmd} (${c.error || "?"})`] || 0) + 1;
+    if (Object.keys(refused).length) console.log(`  refused           ${Object.entries(refused).map(([k, n]) => `${k} ${n}x`).join(", ")}`);
+    const held = cs.filter((c) => c.src === "app" && c.app_delay_s != null && c.app_delay_s > 10);
+    if (held.length) {
+      console.log(`  phone held        ${held.length} tap(s) over 10 s before they reached the server, longest ${dur(Math.max(...held.map((c) => c.app_delay_s)))}` +
+        " (the phone's own internet, or its clock)");
+    }
+    const bad = cs.filter((c) => c.reply_ms == null || c.reply_ms > 10000);
+    if (bad.length) {
+      console.log("  slow / no answer  (newest first, up to 20)");
+      for (const c of bad.slice(-20).reverse()) {
+        console.log(`    ${ist(c.sent_at).padEnd(22)} Motor ${c.motor}  ${String(c.cmd).padEnd(20)} ${String(c.src).padEnd(6)} ${c.reply_ms == null ? "NO ANSWER" : s1(c.reply_ms)}`);
+      }
+    }
+  } catch (err) {
+    console.log(`  not recorded yet - update the bridge on the VPS (${err.message})`);
   }
 
   // ---- failures ----
