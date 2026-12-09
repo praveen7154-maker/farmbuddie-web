@@ -99,6 +99,32 @@ async function main() {
     // the mesh lock then (hub firmware 1.0.2).
     if (h.wdt_note) console.log(`  at the freeze     ${h.wdt_note}`);
     console.log(`  link              ${h.transport || "-"}, signal ${h.signal_pct ?? "-"}%, server connects since boot ${h.mqtt_connects ?? "-"}, modem resets ${h.modem_resets ?? "-"}`);
+    // Reachable: the hub sends health every 5 min - a gap over 7 min is time
+    // the farmer couldn't reach it (link down, power off, restarting).
+    {
+      const { rows: hs } = await pool.query(
+        `SELECT recorded_at FROM device_events WHERE farm_id = $1 AND event_type = 'health_health'
+            AND recorded_at > now() - make_interval(days => $2) ORDER BY recorded_at`, [farmId, days]);
+      if (hs.length > 1) {
+        let down = 0, gaps = 0, longest = 0;
+        for (let i = 1; i < hs.length; i++) {
+          const g = (new Date(hs[i].recorded_at) - new Date(hs[i - 1].recorded_at)) / 60000;
+          if (g > 7) { down += g - 5; gaps++; longest = Math.max(longest, g); }
+        }
+        const span = (new Date(hs[hs.length - 1].recorded_at) - new Date(hs[0].recorded_at)) / 60000;
+        const pct = span > 0 ? 100 * (1 - down / span) : 100;
+        console.log(`  reachable         ${pct.toFixed(2)}% of the window - ${gaps} gap(s), ${Math.round(down)} min down, longest ${Math.round(longest)} min` +
+          `${pct < 99 ? "   <-- under 99 %" : ""}`);
+      }
+    }
+    // The hub's own record of its last server link outage (hub 1.0.4).
+    if (h.last_outage && typeof h.last_outage === "object") {
+      const o = h.last_outage;
+      const at = o.at ? ist(new Date(o.at * 1000)) : "?";
+      console.log(`  last outage       ${at}, ${dur(o.s)} - lost: ${o.how || "?"}, back by ${o.fix || "?"}` +
+        ` (${o.tries ?? 0} tries${o.fails ? `, ${o.fails} failed` : ""}${o.fail ? `, last at ${o.fail}` : ""}` +
+        `${o.resets ? `, ${o.resets} modem reset(s)` : ""}${o.net_down ? ", GSM network seen down" : ""}${o.csq != null ? `, CSQ ${o.csq}` : ""})`);
+    }
     if (h.crash) console.log(`  last crash        ${h.crash}`);
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
       `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}`);
@@ -140,7 +166,7 @@ async function main() {
           `went offline ${n.offline_n} time(s) since hub boot, rssi ${n.rssi}, ${n.link}`);
       }
     } else {
-      console.log("  mesh              (no mesh counters - hub firmware older than this report)");
+      console.log("  mesh              off (no motor / valve units on this farm) - or hub firmware older than this report");
     }
     if (h.lora) {
       const l = h.lora;

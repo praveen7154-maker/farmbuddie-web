@@ -215,3 +215,19 @@ test("motor node: its record of a cut-off from the hub, once per new record (Dec
   assert.deepEqual(d.onMessage("0003", "motor2_status", { device_uptime_sec: 9000 }, 0), []);
   assert.deepEqual(d.onMessage("0003", "motor2_status", { device_uptime_sec: 9300 }, 300000), []);
 });
+
+test("hub: its record of a server link outage, once per record (hub 1.0.4)", () => {
+  const d = createFailureDetector();
+  const lo = { at: 1796790000, s: 212, how: "ping", fix: "modem_reset", tries: 2, fails: 1, fail: "handshake", resets: 1, csq: 17, via: "gsm" };
+  // After a bridge restart the first health only seeds - not logged again.
+  assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 9000, last_outage: lo }, 0), []);
+  assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 9300, last_outage: lo }, 300000), []);
+  const lo2 = { at: 1796799000, s: 41, how: "closed", fix: "reconnect", tries: 1, via: "gsm", net_down: 1 };
+  const r = d.onMessage("0001", "health_health", { device_uptime_sec: 9600, last_outage: lo2 }, 600000);
+  assert.deepEqual(kinds(r), ["hub:hub_outage"]);
+  assert.deepEqual(r[0].detail, { s: 41, how: "closed", fix: "reconnect", tries: 1, at: 1796799000, net_down: 1, via: "gsm" });
+  // Repeated in later healths: once. Gone after 24 h: nothing.
+  assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 9900, last_outage: lo2 }, 900000), []);
+  assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10200 }, 1200000), []);
+  assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10500, last_outage: lo2 }, 1500000), []);
+});

@@ -16,6 +16,11 @@
 //   hub_loop_stall    the hub's main loop stalled over 30 s (health mesh)
 //   hub_modem_reset   the hub reset its GSM modem (health modem_resets went up) -
 //                     the SIM dropped out, or the server stayed unreachable over GSM
+//   hub_outage        the hub's own record of a server link outage (hub 1.0.4):
+//                     how long, how it was noticed (ping = dead link, closed,
+//                     network...), tries and the last failing step, modem
+//                     resets, and what brought it back (reconnect,
+//                     modem_reset, reboot)
 //   hub_low_memory    largest free heap block under 30 KB (once per boot)
 //   hub_crash         the hub's last crash (core dump summary, as node_crash)
 //   mesh_link_drops   painlessMesh links dropped since the last health report

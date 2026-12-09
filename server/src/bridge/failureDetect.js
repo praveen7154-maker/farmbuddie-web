@@ -69,6 +69,19 @@ export function createFailureDetector() {
     if (sameBoot && modemResets !== null && prev.modemResets !== null && modemResets > prev.modemResets) {
       out.push({ farmId, unit: "hub", kind: "hub_modem_reset", detail: { times: modemResets - prev.modemResets, signal_pct: num(p.signal_pct) } });
     }
+    // The hub's record of its last server link outage (hub 1.0.4,
+    // link_outage.h): repeated in every health for 24 h - logged once. After
+    // a bridge restart the first one only seeds (it was logged before).
+    const lo = p.last_outage && typeof p.last_outage === "object" ? p.last_outage : null;
+    const outageKey = lo ? `${num(lo.at) ?? ""}:${num(lo.s) ?? ""}:${lo.how ?? ""}` : (prev ? prev.outageKey : null);
+    if (lo && prev && outageKey !== prev.outageKey) {
+      const detail = { s: num(lo.s), how: lo.how ?? null, fix: lo.fix ?? null, tries: num(lo.tries) };
+      for (const k of ["fails", "resets", "csq", "at"]) if (num(lo[k]) !== null) detail[k] = num(lo[k]);
+      if (typeof lo.fail === "string" && lo.fail) detail.fail = lo.fail;
+      if (lo.net_down) detail.net_down = 1;
+      if (lo.via) detail.via = lo.via;
+      out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
+    }
     const block = num(p.max_alloc_heap);
     let lowMemNoted = sameBoot ? prev.lowMemNoted : false;
     if (block !== null && block < LOW_BLOCK_BYTES && !lowMemNoted) {
@@ -122,7 +135,8 @@ export function createFailureDetector() {
     }
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
-      wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange };
+      wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange,
+      outageKey };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
