@@ -13,10 +13,23 @@ import { createSmsSync, loadMainFarmerNumber } from "./farmSms.js";
 import { db } from "../firebaseAdmin.js";
 import { normalizeMotorNum } from "./motorNumbers.js";
 import { isRetainedReplay as isReplayAfterSubscribe, dropReplay } from "./retainedReplay.js";
+import { bridgeConnectOptions, isSessionReplay } from "./sessionReplay.js";
 
 let client = null;
 // When the bridge last (re)subscribed - see retainedReplay.js.
 let subscribedAtMs = 0;
+// When the broker last said it had kept this bridge's session (0 = it had
+// not) - its kept messages follow; see sessionReplay.js.
+let sessionResumedAtMs = 0;
+
+// A message the broker kept while the bridge was away (a deploy, a
+// restart): old by now - see sessionReplay.js.
+function isKeptForUs(payload) {
+  return isSessionReplay(payload, sessionResumedAtMs);
+}
+function peekJson(messageBuf) {
+  try { return messageBuf.length ? JSON.parse(messageBuf.toString()) : null; } catch { return null; }
+}
 
 // A retained message the broker hands over because the bridge just
 // (re)subscribed - the farm's last report, not a new event.
@@ -106,15 +119,19 @@ export function isBridgeConnected() {
 }
 
 export function connectBridge() {
-  client = mqtt.connect(config.bridgeMqttUrl, {
-    clientId: config.bridgeMqttUsername(),
+  // Persistent session (clean: false): what the hubs send at QoS 1 while the
+  // bridge is away - alerts, command replies - waits at the broker instead
+  // of being lost. See sessionReplay.js.
+  client = mqtt.connect(config.bridgeMqttUrl, bridgeConnectOptions({
     username: config.bridgeMqttUsername(),
-    password: config.bridgeMqttPassword(),
-    reconnectPeriod: 5000
-  });
+    password: config.bridgeMqttPassword()
+  }));
 
-  client.on("connect", () => {
-    console.log("[bridge] connected to TBMQ");
+  client.on("connect", (connack) => {
+    sessionResumedAtMs = connack?.sessionPresent ? Date.now() : 0;
+    console.log(connack?.sessionPresent
+      ? "[bridge] connected to TBMQ - session kept, messages from while the bridge was away follow"
+      : "[bridge] connected to TBMQ");
     subscribedAtMs = Date.now();   // retained replays can land before the SUBACK callback
     client.subscribe("farm/+/#", { qos: 1 }, (err) => {
       if (err) console.error("[bridge] subscribe failed:", err);
@@ -146,8 +163,9 @@ async function handleMessage(topic, messageBuf, packet) {
   // whenever this bridge (re)subscribes. That replay only refreshes the
   // copy handed to phones on connect - it isn't a new event to store.
   if (category === "valves") {
-    if (!isRetainedReplay(packet)) await noteDeviceMessage(farmId, "valves_status", null);   // the hub is alive (failureLog.js)
-    await handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay(packet));
+    const kept = isKeptForUs(peekJson(messageBuf));
+    if (!isRetainedReplay(packet) && !kept) await noteDeviceMessage(farmId, "valves_status", null);   // the hub is alive (failureLog.js)
+    await handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay(packet), kept);
     return;
   }
 
@@ -159,9 +177,12 @@ async function handleMessage(topic, messageBuf, packet) {
     if (messageBuf.length) {
       try { payload = JSON.parse(messageBuf.toString()); } catch { console.warn(`[bridge] non-JSON payload on ${topic}, dropped`); return; }
     }
-    rememberSensors(farmId, payload ? { topic, payload } : null);
+    // Kept by the broker while the bridge was away: history only - not the
+    // copy handed to phones, not sent to them (sessionReplay.js).
+    const kept = isKeptForUs(payload);
+    if (!kept) rememberSensors(farmId, payload ? { topic, payload } : null);
     if (isRetainedReplay(packet)) return;
-    broadcastToFarm(farmId, { topic, payload });
+    if (!kept) broadcastToFarm(farmId, { topic, payload });
     if (payload) {
       try {
         await insertEvent({ farmId, nodeId, eventType: "sensors_status", payload });
@@ -204,6 +225,12 @@ async function handleMessage(topic, messageBuf, packet) {
   }
 
   const eventType = motorNum ? `motor${motorNum}_${leaf}` : `${category}_${leaf}`;
+  // Kept by the broker while the bridge was away (sessionReplay.js): stored,
+  // an alert still pushed and sent to the phones, an OTA result recorded -
+  // but not the farm's present: not marked seen, no live status / health
+  // copy, no clock check, no config sync from it.
+  const kept = isKeptForUs(payload);
+  const isAlertPayload = category === "motor" && leaf === "status" && payload && typeof payload === "object" && payload.event !== undefined;
 
   // Fans this message out to every phone with a live WebSocket open on
   // this farm (see liveGateway.js) - the SAME message this bridge
@@ -211,11 +238,11 @@ async function handleMessage(topic, messageBuf, packet) {
   // awaited/guarded like the writes below: broadcastToFarm() is a
   // synchronous in-process Set iteration, not I/O, so there's nothing
   // here that can fail the way a Postgres/Firestore call can.
-  broadcastToFarm(farmId, { topic, payload });
+  if (!kept || isAlertPayload) broadcastToFarm(farmId, { topic, payload });
 
   // Reboots, crashes, link drops, silences - kept a year (failureLog.js).
-  if (!isRetainedReplay(packet)) await noteDeviceMessage(farmId, eventType, payload);
-  if (hubSeenHandler && !isRetainedReplay(packet) && (category === "health" || (category === "motor" && leaf === "status"))) {
+  if (!isRetainedReplay(packet) && !kept) await noteDeviceMessage(farmId, eventType, payload);
+  if (hubSeenHandler && !isRetainedReplay(packet) && !kept && (category === "health" || (category === "motor" && leaf === "status"))) {
     hubSeenHandler(farmId).catch((err) => console.error("[bridge] hub-seen handler failed:", err));
   }
 
@@ -229,7 +256,7 @@ async function handleMessage(topic, messageBuf, packet) {
     // An alert shares the status topic but is not a status - mirroring it
     // would replace deviceStatus.motor1 with the alert's few fields.
     const isAlert = payload && typeof payload === "object" && payload.event !== undefined;
-    if (!isAlert) {
+    if (!isAlert && !kept) {
       try {
         await mirrorStatus(farmId, nodeId, motorNum, payload);
       } catch (err) {
@@ -245,7 +272,7 @@ async function handleMessage(topic, messageBuf, packet) {
       await sendAlertPush(farmId, nodeId, motorNum, payload);
     }
 
-    syncDeviceClockIfNeeded(farmId, nodeId, motorNum, payload);
+    if (!kept) syncDeviceClockIfNeeded(farmId, nodeId, motorNum, payload);
   }
 
   // Config echoes share the response topic with plain command acks (see
@@ -264,7 +291,7 @@ async function handleMessage(topic, messageBuf, packet) {
     await otaStatusHandler(farmId, payload);
   }
 
-  if (category === "health") {
+  if (category === "health" && !kept) {
     try {
       await mirrorHealth(farmId, nodeId, payload);
     } catch (err) {
@@ -291,7 +318,7 @@ const VALVES_MIRROR_MIN_MS = 60 * 1000;
 const lastValvesMirror = new Map(); // farmId -> { key, at }
 
 
-async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay) {
+async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay, kept = false) {
   // Zero-length retained publish = the hub turned valve mode off.
   if (messageBuf.length === 0) {
     rememberValves(farmId, null);
@@ -311,6 +338,16 @@ async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetained
     payload = JSON.parse(messageBuf.toString());
   } catch {
     console.warn(`[bridge] non-JSON payload on ${topic}, dropped`);
+    return;
+  }
+  if (kept) {
+    // Kept by the broker while the bridge was away: history only - the
+    // phones and the mirror get the present (sessionReplay.js).
+    try {
+      await insertEvent({ farmId, nodeId, eventType: "valves_status", payload });
+    } catch (err) {
+      console.error("[bridge] postgres insert failed:", err);
+    }
     return;
   }
   rememberValves(farmId, { topic, payload });
