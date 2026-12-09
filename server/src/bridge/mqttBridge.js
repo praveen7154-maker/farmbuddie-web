@@ -6,7 +6,7 @@ import { noteDeviceMessage } from "./failureLog.js";
 import { noteCommandSent, noteCommandReply } from "./cmdLog.js";
 import { mirrorStatus, mirrorHealth, mirrorValves } from "./firestoreMirror.js";
 import { sendAlertPush } from "./pushNotifications.js";
-import { broadcastToFarm, rememberValves } from "./liveGateway.js";
+import { broadcastToFarm, rememberValves, rememberSensors } from "./liveGateway.js";
 import { setCachedConfigFromResponse } from "./farmConfigCache.js";
 import { createTnebSync, loadFarmElectrical } from "./farmElectrical.js";
 import { createSmsSync, loadMainFarmerNumber } from "./farmSms.js";
@@ -57,6 +57,11 @@ function parseTopic(topic) {
   // snapshot (see the Motor firmware's sendValves()).
   if (rest[0] === "valves" && rest.length === 2) {
     return { farmId, nodeId, category: "valves", motorNum: null, leaf: rest[1] };
+  }
+  // farm/<farmId>/<nodeId>/sensors/status - the hub's retained sensor units
+  // snapshot (master unit 1.0.4 sendSensors(): Water-Level units, kind "level").
+  if (rest[0] === "sensors" && rest.length === 2) {
+    return { farmId, nodeId, category: "sensors", motorNum: null, leaf: rest[1] };
   }
   return null;
 }
@@ -143,6 +148,27 @@ async function handleMessage(topic, messageBuf, packet) {
   if (category === "valves") {
     if (!isRetainedReplay(packet)) await noteDeviceMessage(farmId, "valves_status", null);   // the hub is alive (failureLog.js)
     await handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay(packet));
+    return;
+  }
+
+  // Sensors topic: retained like the valves one - the replay only refreshes
+  // the copy handed to phones on connect. Stored as "sensors_status" (the
+  // farm report's SENSOR UNITS).
+  if (category === "sensors") {
+    let payload = null;
+    if (messageBuf.length) {
+      try { payload = JSON.parse(messageBuf.toString()); } catch { console.warn(`[bridge] non-JSON payload on ${topic}, dropped`); return; }
+    }
+    rememberSensors(farmId, payload ? { topic, payload } : null);
+    if (isRetainedReplay(packet)) return;
+    broadcastToFarm(farmId, { topic, payload });
+    if (payload) {
+      try {
+        await insertEvent({ farmId, nodeId, eventType: "sensors_status", payload });
+      } catch (err) {
+        console.error("[bridge] postgres insert failed:", err);
+      }
+    }
     return;
   }
 

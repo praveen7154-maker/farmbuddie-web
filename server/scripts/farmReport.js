@@ -239,8 +239,14 @@ async function main() {
       for (const u of units) {
         const f = flips[u.u];
         console.log(`  ${String(u.u).padEnd(17)} ${u.on ? "online " : "OFFLINE"}, valves ${u.o + 1}-${u.o + u.n}, signal ${u.sig ?? "-"}%, ` +
-          `${u.lk || "-"}, fw ${u.fw || "-"}` +
+          `${u.lk || "-"}, fw ${u.fw || "-"}${u.k ? `, ${u.k}` : ""}` +
           (f ? ` - went offline ${f.off}x, back ${f.on}x in the window${f.lastOff ? ` (last off ${ist(f.lastOff)})` : ""}` : ""));
+        // Battery units (DC valve, master unit 1.0.4): cell, check-ins, alerts.
+        if (u.bat != null || u.slp) {
+          console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}${u.mv ? ` (${u.mv} mV)` : ""}` +
+            `${u.slp ? `, checks in every ${dur(u.nx)}, last ${dur(u.age)} before the snapshot` : ""}${u.wor ? ", woken by radio for commands" : ""}` +
+            `${u.al ? `, alerts: ${u.al}` : ""}${u.bat != null && u.bat <= 15 && !u.chg ? "   <-- battery low" : ""}`);
+        }
       }
       // Valve -> motor map (installer, in the Irrigo app): absent = every valve Motor 1's.
       const own = last.payload?.own && typeof last.payload.own === "object" ? last.payload.own : null;
@@ -258,6 +264,24 @@ async function main() {
         if (start) console.log(`  start valves      ${start}`);
       } else {
         console.log("  valve -> motor    every valve Motor 1 (no map)");
+      }
+    }
+  }
+
+  // ---- sensor units (sensors topic, master unit 1.0.4: Water-Level) ----
+  {
+    const last = await latest("sensors_status");
+    const units = Array.isArray(last?.payload?.units) ? last.payload.units : [];
+    if (units.length) {
+      console.log("\nSENSOR UNITS");
+      console.log(`  last snapshot     ${ist(last.recorded_at)} (${ago(last.recorded_at)})`);
+      for (const u of units) {
+        const reading = u.k === "level"
+          ? (u.cm != null ? `level ${u.cm} cm${u.pct != null ? ` (${u.pct}%)` : ""}` : "NO LEVEL (probe fault)") + (u.ma != null ? `, probe ${u.ma} mA` : "")
+          : JSON.stringify(u).slice(0, 80);
+        console.log(`  ${String(u.u).padEnd(17)} ${u.on ? "online " : "OFFLINE"}, ${u.k || "?"}, ${reading}, signal ${u.sig ?? "-"}%, ${u.lk || "-"}, fw ${u.fw || "-"}`);
+        console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}, reports at least every ${dur(u.nx)}, last ${dur(u.age)} before the snapshot` +
+          `${u.motor ? `, Motor ${u.motor}` : ""}${u.al ? `, alerts: ${u.al}` : ""}`);
       }
     }
   }

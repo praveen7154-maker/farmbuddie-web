@@ -27,6 +27,16 @@ export function rememberValves(farmId, message) {
   else lastValves.delete(farmId);
 }
 
+// farmId -> { topic, payload } - the hub's latest sensor units snapshot
+// (sensors topic, master unit 1.0.4: Water-Level units). Retained too - same
+// reasoning as lastValves.
+const lastSensors = new Map();
+
+export function rememberSensors(farmId, message) {
+  if (message) lastSensors.set(farmId, message);
+  else lastSensors.delete(farmId);
+}
+
 // farmId -> a promise chain tail, so this farm's outgoing commands are
 // serialized with COMMAND_SPACING_MS between them regardless of which
 // WebSocket (which phone) they came from.
@@ -170,6 +180,9 @@ export function attachLiveGateway(httpServer, { publishCommand, authenticate = (
       // only resends it every 30 min.
       const valves = lastValves.get(farmId);
       if (valves && ws.readyState === ws.OPEN) ws.send(JSON.stringify(valves));
+      // ...and the water levels (a sleeping level unit reports every 15-30 min).
+      const sensors = lastSensors.get(farmId);
+      if (sensors && ws.readyState === ws.OPEN) ws.send(JSON.stringify(sensors));
 
       ws.isAlive = true;
       ws.on("pong", () => { ws.isAlive = true; });
