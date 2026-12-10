@@ -31,7 +31,8 @@ const PUSH_EVENTS = new Set([
   77, 78,          // AUTO RESTART: the motor started again by itself / gave up after 3 tries
   79,              // dry-run recovery gave up - the well was still dry after 5 restarts, the motor stays off
   80,              // started at the panel but no valve opened in 20 s - the motor was stopped
-  81               // a motor node with mapped valves stopped itself - 15 min without the master unit
+  81,              // a motor node with mapped valves stopped itself - 15 min without the master unit
+  82               // Motor 1 changeover: the pump was switched (Pump 1A / 1B)
 ]);
 const LEGACY_VOLTAGE_RESTORED = 10; // older firmware - same value as FAULT_POWER_OUTAGE, told apart by fault == 0
 
@@ -158,9 +159,22 @@ function smsCommandText(p) {
   return `${what} - ${how}`;
 }
 
+// Motor 1 with changeover (two pumps on one service): every alert carries
+// "co" - the pump it is about - and the title says it.
+function pumpSuffix(payload) {
+  return payload.co === "1A" || payload.co === "1B" ? ` · Pump ${payload.co}` : "";
+}
+
 export function buildNotification(nodeId, motorNum, payload) {
-  const motorLabel = `Motor ${normalizeMotorNum(motorNum)}`;
+  const motorLabel = `Motor ${normalizeMotorNum(motorNum)}${pumpSuffix(payload)}`;
   const { event } = payload;
+  if (event === 82) {
+    const co = payload.co === "1A" || payload.co === "1B" ? payload.co : null;
+    return {
+      title: motorLabel,
+      body: co ? `Changeover - switched to Pump ${co}. Motor 1 runs Pump ${co} from now on` : "Changeover - the pump was switched"
+    };
+  }
   const tripped = trippedFault(payload);
   if (tripped === 5 && payload.loss_on === "motor") {
     return { title: motorLabel, body: "Phase loss on the motor side - the supply is fine but one phase had no current. Check the contactor, terminals and motor cable, then press Clear in the app" };

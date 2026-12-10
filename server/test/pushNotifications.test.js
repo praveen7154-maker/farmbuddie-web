@@ -65,3 +65,19 @@ test("the motor not starting (fault 8) is pushed as its own fault, not a dry run
   assert.match(body, /^Motor did not start/);
   assert.match(body, /contactor/);
 });
+
+test("Motor 1 changeover: the switch is pushed, and every Motor 1 alert names the pump", () => {
+  const sw = { event: 82, co: "1B", fault: 0 };
+  assert.equal(isPushWorthy(sw), true);
+  assert.deepEqual(buildNotification("n", 1, sw), {
+    title: "Motor 1 · Pump 1B",
+    body: "Changeover - switched to Pump 1B. Motor 1 runs Pump 1B from now on"
+  });
+  const dry = buildNotification("n", 1, { event: 1, fault: 1, co: "1A" });
+  assert.equal(dry.title, "Motor 1 · Pump 1A");
+  assert.match(dry.body, /^Dry run/);
+  // Without changeover (or a garbled value): as before.
+  assert.equal(buildNotification("n", 1, { event: 1, fault: 1 }).title, "Motor 1");
+  assert.equal(buildNotification("n", 1, { event: 1, fault: 1, co: "x" }).title, "Motor 1");
+  assert.equal(buildNotification("n", 1, { event: 82, fault: 0 }).body, "Changeover - the pump was switched");
+});
