@@ -26,7 +26,7 @@ export const CODES = {
   138: "Node OTA failed", 139: "EEPROM error", 140: "RTC error", 141: "Clock corrected",
   142: "Log cleared", 143: "Serial set", 144: "Service mode", 145: "Records skipped",
   146: "Calibration changed", 147: "Calibration restored", 148: "Installed", 149: "Farm changed",
-  150: "App motor command", 151: "SMS command"
+  150: "App motor command", 151: "SMS command", 152: "Changeover"
 };
 
 // Kept in the hub's "critical" ring - never pushed out by routine events.
@@ -107,6 +107,9 @@ export function describe(code, value, aux) {
       const res = ["done", "failed", "refused", "offline", "too late", "SMS control off", "unknown number", "not set up", "already"][aux] || `result ${aux}`;
       return `${act} - ${res}`;
     }
+    // Motor 1 changeover (V2 hub, spare relay RL1): value 1 = Pump 1A, 2 = Pump 1B;
+    // aux 0 switched, 1 changeover turned on, 2 turned off.
+    case 152: return `Pump 1${value === 2 ? "B" : "A"}${aux === 1 ? " - enabled" : aux === 2 ? " - disabled" : ""}`;
     case 144: case 146: case 147: return "";
     default: return value === 0 && aux === 0 ? "" : `${value} V, ${(aux / 100).toFixed(2)} A`;
   }

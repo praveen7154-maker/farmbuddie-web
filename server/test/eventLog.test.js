@@ -143,7 +143,9 @@ test("decoder matches the firmware's records", () => {
     ["0200000000c0cf6a80000001000000b0", 2, "Boot", "Hub", "power on"],
     ["0300000000c0cf6a8f000001000000fc", 3, "Serial set", "Hub", "test PASS"],
     ["0400000000c0cf6a020100ce04e8032c", 4, "Overload", "Motor 1", "12.30 A (limit 10.00 A)"],
-    ["0900000000c0cf6a87850004000200cd", 9, "Node offline", "Valve 5", "4 valves, LoRa"]
+    ["0900000000c0cf6a87850004000200cd", 9, "Node offline", "Valve 5", "4 valves, LoRa"],
+    ["0a00000000c0cf6a9801000200000029", 10, "Changeover", "Motor 1", "Pump 1B"],
+    ["0b00000000c0cf6a98010001000100b3", 11, "Changeover", "Motor 1", "Pump 1A - enabled"]
   ];
   for (const [hex, seq, event, unit, details] of vectors) {
     const r = decodeRecord(hex);
