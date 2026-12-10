@@ -10,6 +10,12 @@ panel's "Replace Master Unit" (POST /provision/replace, admin only) and the
 - VPS: `docker compose up -d --build bridge provision-api`
 - Hosting (the button): `firebase deploy --only hosting`
 
+The same Replace from the VPS shell: the panel shows
+`docker exec provision-api node scripts/resetDeviceBinding.js <farm>` (check)
+and the same with `--apply` (replace), farm ID filled in, with Copy buttons.
+Both the button and the script go through src/replaceMasterUnit.js, so they
+do the same (the script used to clear the binding only, leaving a blank board).
+
 No database migration. Copies start arriving once farms run 1.0.4 (one
 after every boot, then on each change). Both the hub's key and the at-rest
 seal come from DEVICE_PROVISIONING_SECRET (the same secret is in the

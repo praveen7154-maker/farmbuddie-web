@@ -1116,8 +1116,41 @@ function replaceSectionHtml(c) {
   For a dead board: flash the new one with farm ID ${esc(c.uniqueId || "")}, give it its own serial, press Replace,
   then power it on. It connects within 5 min with this farm's safety limits, schedules, changeover, valve mapping and
   radio key - the valves and motor units work with it straight away.
+</div>
+${replaceVpsCommandsHtml(c.uniqueId)}`;
+}
+
+// The same Replace from the VPS shell (scripts/resetDeviceBinding.js - both go
+// through the server's replaceMasterUnit.js), with THIS farm's ID filled in so
+// a command is never run against the wrong farm.
+function replaceVpsCommandsHtml(uniqueId) {
+  const id = String(uniqueId ?? "").trim();
+  if (!/^\d{4}$/.test(id)) return "";
+  const base = `docker exec provision-api node scripts/resetDeviceBinding.js ${id}`;
+  const row = (cmd, what) => `
+  <div style="margin-top:8px;color:var(--fbx-faint);font-size:12.5px">${what}</div>
+  <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+    <code style="flex:1;min-width:0;overflow-wrap:anywhere;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;
+      padding:6px 8px;border:1px solid var(--fbx-line);border-radius:6px;background:var(--fbx-surface-2);color:var(--fbx-text)">${esc(cmd)}</code>
+    <button class="fb-btn-primary small" data-cmd="${esc(cmd)}" onclick="copyReplaceCmd(this)">Copy</button>
+  </div>`;
+  return `
+<div class="info-item full" style="margin-top:12px">
+  <b>From the VPS</b> - farm ${esc(id)} (instead of the button, same result):
+  ${row(base, "1. Check - shows the board and the settings copy, changes nothing")}
+  ${row(`${base} --apply`, "2. Replace")}
 </div>`;
 }
+
+window.copyReplaceCmd = function (btn) {
+  const cmd = btn?.dataset?.cmd || "";
+  const done = () => toast("Copied");
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(cmd).then(done, () => window.prompt("Copy this command:", cmd));
+  } else {
+    window.prompt("Copy this command:", cmd);
+  }
+};
 
 window.replaceMasterUnit = async function () {
   const controllerDocId = window.__currentControllerDocId;
