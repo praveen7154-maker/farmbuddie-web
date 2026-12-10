@@ -81,3 +81,12 @@ test("Motor 1 changeover: the switch is pushed, and every Motor 1 alert names th
   assert.equal(buildNotification("n", 1, { event: 1, fault: 1, co: "x" }).title, "Motor 1");
   assert.equal(buildNotification("n", 1, { event: 82, fault: 0 }).body, "Changeover - the pump was switched");
 });
+
+test("water level: Low, Sufficient and Full are pushed, with the % and the unit", () => {
+  const low = { event: 83, unit: "LVL_1", band: 0, pct: 24, fault: 0 };
+  assert.equal(isPushWorthy(low), true);
+  assert.deepEqual(buildNotification("n", 1, low), { title: "Water level (LVL_1)", body: "Water level LOW - 24 % - under 25 %" });
+  assert.equal(buildNotification("n", 2, { event: 83, band: 2, pct: 76, fault: 0 }).body, "Water level sufficient - 76 %");
+  assert.equal(buildNotification("n", 1, { event: 83, band: 3, pct: 96, fault: 0, co: "1B" }).body, "Water level FULL - 96 %");
+  assert.equal(buildNotification("n", 1, { event: 83, fault: 0 }).title, "Water level");
+});

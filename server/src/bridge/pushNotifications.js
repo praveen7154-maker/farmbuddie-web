@@ -32,7 +32,8 @@ const PUSH_EVENTS = new Set([
   79,              // dry-run recovery gave up - the well was still dry after 5 restarts, the motor stays off
   80,              // started at the panel but no valve opened in 20 s - the motor was stopped
   81,              // a motor node with mapped valves stopped itself - 15 min without the master unit
-  82               // Motor 1 changeover: the pump was switched (Pump 1A / 1B)
+  82,              // Motor 1 changeover: the pump was switched (Pump 1A / 1B)
+  83               // a tank / well: Low (< 25 %), up into Sufficient (75 %), Full (95 %)
 ]);
 const LEGACY_VOLTAGE_RESTORED = 10; // older firmware - same value as FAULT_POWER_OUTAGE, told apart by fault == 0
 
@@ -165,9 +166,25 @@ function pumpSuffix(payload) {
   return payload.co === "1A" || payload.co === "1B" ? ` · Pump ${payload.co}` : "";
 }
 
+// EVENT_WATER_LEVEL (83): "band" 0 Low, 2 Sufficient, 3 Full; "pct"; "unit".
+function waterLevelText(p) {
+  const at = typeof p.pct === "number" ? ` - ${p.pct} %` : "";
+  switch (p.band) {
+    case 0: return `Water level LOW${at} - under 25 %`;
+    case 2: return `Water level sufficient${at}`;
+    case 3: return `Water level FULL${at}`;
+    default: return `Water level changed${at}`;
+  }
+}
+
 export function buildNotification(nodeId, motorNum, payload) {
   const motorLabel = `Motor ${normalizeMotorNum(motorNum)}${pumpSuffix(payload)}`;
   const { event } = payload;
+  if (event === 83) {
+    // The tank's own name lives on the phone - the new app shows it; this
+    // text is for older app builds (notification-style pushes).
+    return { title: typeof payload.unit === "string" && payload.unit ? `Water level (${payload.unit})` : "Water level", body: waterLevelText(payload) };
+  }
   if (event === 82) {
     const co = payload.co === "1A" || payload.co === "1B" ? payload.co : null;
     return {
