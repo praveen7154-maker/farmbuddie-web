@@ -4,6 +4,11 @@
 // wiped: the device then has a new key, and bootstrap refuses it with
 // 403 device_mismatch until the old binding is cleared.
 //
+// For a board swap, use the web admin's Replace Master Unit button instead
+// (POST /provision/replace): it clears the same binding AND hands the new
+// board the farm's settings copy (src/settingsBackup.js). This script only
+// clears the binding - the new board then starts with blank settings.
+//
 // Only clear a binding when you know the farm's genuine hardware changed -
 // until the new device bootstraps, that farm is claimable by anyone holding
 // the fleet provisioning secret, same as before binding existed.

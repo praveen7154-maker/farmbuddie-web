@@ -24,6 +24,7 @@ import {
 
 import { provisionDeviceCredentials, renderMqttCredentialReveal } from "/js/provisioning.js";
 import { fmtDateTime } from "/js/time-format.js";
+import { API_BASE_URL } from "/js/config.js";
 import { icon, esc, renderPager, loadState, saveState, toast, slashToSearch } from "/js/records-ui.js";
 
 /* ================= CACHE ================= */
@@ -924,6 +925,9 @@ window.openFarmerPanel = async function (farmBuddieId, controllerDocId) {
 </div>
 <div id="mqttRevealBox"></div>
 
+<!-- REPLACE MASTER UNIT (a dead board swapped - see replaceMasterUnit()) -->
+${replaceSectionHtml(window.__currentControllerDocId ? getControllers().find(c => c.id === window.__currentControllerDocId) : null)}
+
   <!-- PAIRED HARDWARE (live BLE-paired nodes, synced from the Irrigo app
        via farmers/{id}.pairedUnits - see PairedUnitsRepository.kt) -
        separate from the static onboarding-time counts right below
@@ -1076,6 +1080,72 @@ window.generateInitialMqttCredentials = async function () {
   } catch (err) {
     console.error("MQTT provisioning error:", err);
     if (revealBox) revealBox.innerHTML = "";
+    alert("❌ " + err.message);
+  }
+};
+
+/* ================= REPLACE MASTER UNIT ================= */
+
+// The board the farm is bound to, its settings copy on the server, and the
+// Replace button. A copy is kept from master unit firmware 1.0.4 on.
+function replaceSectionHtml(c) {
+  if (!c) return "";
+  const b = c.settingsBackup;
+  const backup = b
+    ? `Kept ${esc(fmtDateTime(b.at))} - ${esc(b.n)} settings (firmware ${esc(b.fw || "?")})`
+    : "None yet (master unit firmware 1.0.4 sends one when its settings change)";
+  const bound = c.deviceBoundAt ? `Bound to its board since ${esc(fmtDateTime(c.deviceBoundAt))}` : "Not bound to a board - the next board to connect takes this farm";
+  const waiting = c.restorePending
+    ? `<div class="info-item full"><b>Waiting:</b> ${c.restoreSentAt
+        ? `settings copy sent to the new board ${esc(fmtDateTime(c.restoreSentAt))} - waiting for it to restart with them`
+        : "the new board gets the settings copy when it connects"} (Replace pressed ${esc(fmtDateTime(c.replacedAt))})</div>`
+    : c.restoredAt
+      ? `<div class="info-item full"><b>Last replacement:</b> settings restored to the new board ${esc(fmtDateTime(c.restoredAt))}</div>`
+      : "";
+  return `
+<div class="section-title">🔁 Replace Master Unit</div>
+<div class="info-grid">
+  <div class="info-item full"><b>Board:</b> ${bound}</div>
+  <div class="info-item full"><b>Settings backup:</b> ${backup}</div>
+  ${waiting}
+</div>
+<div class="mqtt-actions">
+  <button class="fb-btn-primary small" onclick="replaceMasterUnit()">🔁 Replace Master Unit</button>
+</div>
+<div class="info-item full" style="color:var(--fbx-faint)">
+  For a dead board: flash the new one with farm ID ${esc(c.uniqueId || "")}, give it its own serial, press Replace,
+  then power it on. It connects within 5 min with this farm's safety limits, schedules, changeover, valve mapping and
+  radio key - the valves and motor units work with it straight away.
+</div>`;
+}
+
+window.replaceMasterUnit = async function () {
+  const controllerDocId = window.__currentControllerDocId;
+  const c = controllerDocId ? getControllers().find(x => x.id === controllerDocId) : null;
+  if (!c) { alert("❌ Could not determine which controller this is. Reopen the panel and try again."); return; }
+  const copy = c.settingsBackup
+    ? `Its settings copy of ${fmtDateTime(c.settingsBackup.at)} (${c.settingsBackup.n} settings) goes to the new board.`
+    : "There is NO settings copy for this farm (its board ran firmware older than 1.0.4) - set the farm up again after the swap, and re-pair the units (or Restore farm key in the app).";
+  const ok = confirm(
+    `Replace the master unit of farm ${c.uniqueId}?\n\n` +
+    `The old board is cut off for good, and the next board to connect with farm ID ${c.uniqueId} takes the farm.\n` +
+    `${copy}\n\nPress OK only when the new board is ready to power on.`
+  );
+  if (!ok) return;
+  try {
+    const idToken = await auth.currentUser.getIdToken();
+    const res = await fetch(`${API_BASE_URL}/provision/replace`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${idToken}` },
+      body: JSON.stringify({ controllerDocId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    toast(data.hasBackup
+      ? `Farm ${data.farmId}: ready for the new board - it gets ${data.settings} settings when it connects`
+      : `Farm ${data.farmId}: ready for the new board (no settings copy)`);
+  } catch (err) {
+    console.error("replace master unit:", err);
     alert("❌ " + err.message);
   }
 };

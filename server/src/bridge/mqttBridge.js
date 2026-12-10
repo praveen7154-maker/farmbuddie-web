@@ -14,6 +14,8 @@ import { db } from "../firebaseAdmin.js";
 import { normalizeMotorNum } from "./motorNumbers.js";
 import { isRetainedReplay as isReplayAfterSubscribe, dropReplay } from "./retainedReplay.js";
 import { bridgeConnectOptions, isSessionReplay } from "./sessionReplay.js";
+import { createPartCollector, backupUpdate } from "../settingsBackup.js";
+import { findControllerByFarmId } from "../deviceBinding.js";
 
 let client = null;
 // When the bridge last (re)subscribed - see retainedReplay.js.
@@ -76,7 +78,37 @@ function parseTopic(topic) {
   if (rest[0] === "sensors" && rest.length === 2) {
     return { farmId, nodeId, category: "sensors", motorNum: null, leaf: rest[1] };
   }
+  // farm/<farmId>/<nodeId>/backup - the hub's encrypted settings copy, in
+  // parts (Motor firmware settings_backup.h; see ../settingsBackup.js).
+  if (rest[0] === "backup" && rest.length === 1) {
+    return { farmId, nodeId, category: "backup", motorNum: null, leaf: "backup" };
+  }
   return null;
+}
+
+// The hub's settings copy: parts put together, then kept (sealed) on the
+// farm's controller doc for "Replace master unit". Never stored as an event,
+// never sent to phones.
+const backupParts = createPartCollector({ secret: () => config.deviceProvisioningSecret() });
+async function handleBackupMessage(farmId, messageBuf) {
+  let copy;
+  try {
+    copy = backupParts.add(farmId, JSON.parse(messageBuf.toString()));
+  } catch (err) {
+    console.warn(`[bridge] farm ${farmId}: settings backup part refused (${err.message || err})`);
+    return;
+  }
+  if (!copy) return;   // more parts to come
+  try {
+    const { ref, data } = await findControllerByFarmId(farmId);
+    const update = backupUpdate(data, copy, config.deviceProvisioningSecret());
+    if (!update) return;
+    await ref.update(update);
+    if (update.restorePending === false) console.log(`[bridge] farm ${farmId}: replacement board restored and running with the farm's settings`);
+    if (update.settingsBackup) console.log(`[bridge] farm ${farmId}: settings backup kept (${copy.n} settings, ${copy.plain.length} B, fw ${copy.fw}, ${copy.parts} part(s))`);
+  } catch (err) {
+    console.error(`[bridge] farm ${farmId}: settings backup not kept:`, err.message || err);
+  }
 }
 
 // Set by index.js - web-panel OTA (ota.js) records every hub's ota/status
@@ -158,6 +190,11 @@ async function handleMessage(topic, messageBuf, packet) {
   if (!parsed) return;
 
   const { farmId, nodeId, category, motorNum, leaf } = parsed;
+
+  if (category === "backup") {
+    if (!isRetainedReplay(packet)) await handleBackupMessage(farmId, messageBuf);
+    return;
+  }
 
   // Valves topic: retained, so the broker replays every farm's last one
   // whenever this bridge (re)subscribes. That replay only refreshes the

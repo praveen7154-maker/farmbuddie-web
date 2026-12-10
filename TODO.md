@@ -1,5 +1,20 @@
 # TODO
 
+## Board replacement - deploy (2026-12-10, with master unit 1.0.4)
+
+New: the bridge keeps each farm's settings copy (`backup` topic ->
+`controllers/{id}.settingsBackup`, src/settingsBackup.js), the admin
+panel's "Replace Master Unit" (POST /provision/replace, admin only) and the
+`restore` field in the bootstrap reply. Deploy:
+
+- VPS: `docker compose up -d --build bridge provision-api`
+- Hosting (the button): `firebase deploy --only hosting`
+
+No database migration. Copies start arriving once farms run 1.0.4 (one
+after every boot, then on each change). Both the hub's key and the at-rest
+seal come from DEVICE_PROVISIONING_SECRET (the same secret is in the
+firmware) - changing it makes the kept copies unreadable.
+
 ## VPS: rotate container logs (not urgent - do at night)
 
 `/etc/docker/daemon.json` doesn't exist, so the console log of every

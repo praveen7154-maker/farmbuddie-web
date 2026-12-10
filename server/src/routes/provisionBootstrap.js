@@ -7,6 +7,7 @@ import {
   claimOrVerifyDeviceKey
 } from "../deviceBinding.js";
 import { config } from "../config.js";
+import { restoreForBootstrap, MAX_RESTORE_SENDS } from "../settingsBackup.js";
 
 export const provisionBootstrapRouter = Router();
 
@@ -22,7 +23,8 @@ export const provisionBootstrapRouter = Router();
  *     first bootstrap for a farm binds that farm to it; every later one
  *     must present the same key (see deviceBinding.js). A farm whose device
  *     re-provisions from scratch with a NEW key (hardware swap, NVS wipe)
- *     gets 403 device_mismatch until an admin runs
+ *     gets 403 device_mismatch until an admin presses Replace Master Unit
+ *     in the web admin (routes/provisionReplace.js) or runs
  *     scripts/resetDeviceBinding.js for it.
  *
  * Requests without deviceKey come from firmware older than device keys.
@@ -64,8 +66,9 @@ provisionBootstrapRouter.post("/", async (req, res) => {
       return res.status(409).json({ error: `Controller must be assigned to a farmer first (current status: ${data.status})` });
     }
 
+    let binding = null;
     if (deviceKey) {
-      const binding = await claimOrVerifyDeviceKey(ref, deviceKey, "bootstrap");
+      binding = await claimOrVerifyDeviceKey(ref, deviceKey, "bootstrap");
       if (binding === "mismatch") {
         console.warn(`provision/bootstrap: farmId ${farmId} - device key doesn't match the bound device (ip ${req.ip})`);
         return res.status(403).json({ error: "device_mismatch" });
@@ -84,6 +87,23 @@ provisionBootstrapRouter.post("/", async (req, res) => {
     }
 
     const result = await issueDeviceCredential(ref.id, { rotate: true });
+    // A replacement board ("Replace master unit"): the farm's settings and
+    // radio key from the old board's copy - only to the board that bound the
+    // farm after Replace, until its own first copy confirms it (settingsBackup.js).
+    let restore = null;
+    try {
+      restore = restoreForBootstrap(data, binding, config.deviceProvisioningSecret());
+    } catch (err) {
+      console.error(`provision/bootstrap: farmId ${farmId} - settings backup can't be opened:`, err.message || err);
+    }
+    if (!restore && binding && data.restorePending && data.settingsBackup && (data.restoreSends | 0) >= MAX_RESTORE_SENDS) {
+      console.warn(`provision/bootstrap: farmId ${farmId} - settings backup sent ${data.restoreSends} times without the board confirming; credentials only`);
+    }
+    if (restore) {
+      await ref.update(restore.update);
+      console.log(`provision/bootstrap: farmId ${farmId} - settings backup sent to the replacement board (${data.settingsBackup.n} settings, try ${restore.update.restoreSends})`);
+      return res.json({ ...result, restore: restore.restore });
+    }
     return res.json(result);
   } catch (err) {
     if (err && err.status) {

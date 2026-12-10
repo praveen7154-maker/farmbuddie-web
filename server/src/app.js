@@ -5,6 +5,7 @@ import rateLimit from "express-rate-limit";
 import { config } from "./config.js";
 import { verifyFirebaseToken } from "./middleware/verifyFirebaseToken.js";
 import { provisionDeviceRouter } from "./routes/provisionDevice.js";
+import { provisionReplaceRouter } from "./routes/provisionReplace.js";
 import { provisionAppRouter } from "./routes/provisionApp.js";
 import { provisionMonitorRouter } from "./routes/provisionMonitor.js";
 import { provisionBootstrapRouter } from "./routes/provisionBootstrap.js";
@@ -53,6 +54,18 @@ app.use(
   // rotate a hub's password. An admin, or the onboarding team (issue only).
   requireAdminOrOnboarding(isActiveOnboarding),
   provisionDeviceRouter
+);
+
+// /provision/replace: "Replace master unit" in the admin panel - unbinds the
+// farm from its dead board and queues its settings copy for the new one.
+// Admin only.
+app.use(
+  "/provision/replace",
+  cors({ origin: config.adminOrigins }),
+  provisionLimiter,
+  verifyFirebaseToken,
+  requireAdmin,
+  provisionReplaceRouter
 );
 
 // /provision/app is called by the mobile app (not a browser), so no CORS

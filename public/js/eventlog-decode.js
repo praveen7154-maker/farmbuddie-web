@@ -26,12 +26,13 @@ export const CODES = {
   138: "Node OTA failed", 139: "EEPROM error", 140: "RTC error", 141: "Clock corrected",
   142: "Log cleared", 143: "Serial set", 144: "Service mode", 145: "Records skipped",
   146: "Calibration changed", 147: "Calibration restored", 148: "Installed", 149: "Farm changed",
-  150: "App motor command", 151: "SMS command", 152: "Changeover"
+  150: "App motor command", 151: "SMS command", 152: "Changeover",
+  153: "Settings restored"
 };
 
 // Kept in the hub's "critical" ring - never pushed out by routine events.
 export const CRITICAL = new Set([1, 2, 3, 4, 5, 6, 7, 8, 22, 34, 35, 54, 55, 57, 65, 79, 128, 129, 130, 131, 132, 133,
-  137, 138, 139, 140, 142, 143, 146, 147, 148, 149]);
+  137, 138, 139, 140, 142, 143, 146, 147, 148, 149, 153]);
 // Shown in red: something went wrong (not just "a reset happened").
 export const FAULTS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 22, 34, 35, 54, 55, 57, 65, 72, 78, 79, 131, 133, 138, 139, 140]);
 
@@ -44,7 +45,7 @@ const RESTART_CAUSES = { 0: "", 1: "app reboot", 2: "GSM task hung", 3: "memory 
   13: "main loop froze", 14: "safety task froze", 15: "mesh task froze", 16: "froze while starting up",
   17: "CPU 0 overloaded", 18: "several tasks froze", 19: "event log writer stuck",
   20: "mesh task failed to start", 21: "LoRa/RS485 bus task froze",
-  22: "memory too fragmented to reconnect", 23: "no unit could join the mesh", 255: "other" };
+  22: "memory too fragmented to reconnect", 23: "no unit could join the mesh", 24: "settings restored", 255: "other" };
 const OTA_ERRORS = { 0: "error", 1: "busy", 2: "motor running", 3: "bad request", 4: "signature", 5: "download",
   6: "checksum", 7: "flash write", 8: "wrong chip", 9: "no units", 10: "did not validate" };
 const LINKS = { 1: "WiFi mesh", 2: "LoRa", 3: "RS485" };
@@ -110,6 +111,7 @@ export function describe(code, value, aux) {
     // Motor 1 changeover (V2 hub, spare relay RL1): value 1 = Pump 1A, 2 = Pump 1B;
     // aux 0 switched, 1 changeover turned on, 2 turned off.
     case 152: return `Pump 1${value === 2 ? "B" : "A"}${aux === 1 ? " - enabled" : aux === 2 ? " - disabled" : ""}`;
+    case 153: return `${value} settings from the server backup`;
     case 144: case 146: case 147: return "";
     default: return value === 0 && aux === 0 ? "" : `${value} V, ${(aux / 100).toFixed(2)} A`;
   }
