@@ -10,7 +10,8 @@ panel's "Replace Master Unit" (POST /provision/replace, admin only) and the
 - VPS: `docker compose up -d --build bridge provision-api`
 - Hosting (the button): `firebase deploy --only hosting`
 
-The same Replace from the VPS shell: the panel shows
+The same Replace from the VPS shell (collapsed under the button - only if
+the web admin can't be used; button OR script, never both): the panel shows
 `docker exec provision-api node scripts/resetDeviceBinding.js <farm>` (check)
 and the same with `--apply` (replace), farm ID filled in, with Copy buttons.
 Both the button and the script go through src/replaceMasterUnit.js, so they

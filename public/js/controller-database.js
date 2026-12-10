@@ -1134,12 +1134,16 @@ function replaceVpsCommandsHtml(uniqueId) {
       padding:6px 8px;border:1px solid var(--fbx-line);border-radius:6px;background:var(--fbx-surface-2);color:var(--fbx-text)">${esc(cmd)}</code>
     <button class="fb-btn-primary small" data-cmd="${esc(cmd)}" onclick="copyReplaceCmd(this)">Copy</button>
   </div>`;
+  // Collapsed: the button is the normal way - these are only for when the
+  // web admin can't be used.
   return `
-<div class="info-item full" style="margin-top:12px">
-  <b>From the VPS</b> - farm ${esc(id)} (instead of the button, same result):
+<details class="info-item full" style="margin-top:12px">
+  <summary style="cursor:pointer;color:var(--fbx-muted)">VPS commands - only if the web admin can't be used</summary>
+  <div style="margin-top:8px"><b>From the VPS</b> - farm ${esc(id)}. Use the button <b>or</b> these, never both, and never
+    after the new board has connected (that would cut off the new board).</div>
   ${row(base, "1. Check - shows the board and the settings copy, changes nothing")}
   ${row(`${base} --apply`, "2. Replace")}
-</div>`;
+</details>`;
 }
 
 window.copyReplaceCmd = function (btn) {
