@@ -14,6 +14,7 @@
 
 import { pool } from "../src/bridge/postgres.js";
 import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failureLog.js";
+import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 
 const args = process.argv.slice(2);
 const farmId = args.find((a) => /^\d{1,6}$/.test(a));
@@ -78,6 +79,55 @@ async function currentCheck(eventType, prefix = "current") {
       `${runNoI ? `, ${runNoI} with NO current (last ${ist(lastNoI)})   <-- running in the app, no current measured` : ""}`);
   }
   if (stopI) lines.push(`${tag("stopped")}${stopI} status(es) showed stopped with current flowing (last ${ist(lastStopI)})   <-- the app said stopped`);
+  return lines;
+}
+
+// A motor's supply voltage as its unit measured it, over the window: its
+// normal level per phase (median), the statuses that read far above it, and
+// - for a motor unit - how it compared with Motor 1 at the same moment (on
+// most farms the same supply). A one-phase jump to ~1.73x normal that comes
+// and goes is the sensor reading phase-to-phase (its neutral / reference
+// wire, or a glitch on its I2C converter - motor-node vi_sensor.cpp), not the
+// supply: a real surge lifts every phase, and Motor 1 would see it too.
+// Spikes shorter than the trip delay never trip the motor, so only this
+// shows them (farm 0002, Motor 2, Dec 2026: ~400 V for a moment, then 230).
+let motor1VoltsCache = null;
+async function voltRows(eventType) {
+  const { rows } = await pool.query(
+    `SELECT payload->'v' AS v, recorded_at FROM device_events
+      WHERE farm_id = $1 AND event_type = $2 AND NOT (payload ? 'event')
+        AND recorded_at > now() - make_interval(days => $3) ORDER BY recorded_at`, [farmId, eventType, days]);
+  return rows.filter((r) => r.v && typeof r.v === "object")
+    .map((r) => ({ at: new Date(r.recorded_at).getTime(), v: PH.map((p) => Number(r.v[p]) || 0) }));
+}
+async function voltageCheck(eventType, prefix = "voltage") {
+  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(18)}`;
+  const rows = await voltRows(eventType);
+  if (!rows.length) return [];
+  let ref = null;
+  if (eventType !== "motor1_status") {
+    if (!motor1VoltsCache) motor1VoltsCache = await voltRows("motor1_status");
+    ref = motor1VoltsCache;
+  }
+  const a = analyseVoltage(rows, ref);
+  const lines = [];
+  if (a.med.some((x) => x)) lines.push(`${tag("normal")}${a.med.map((x) => (x ? Math.round(x) : "-")).join("/")} V (R/Y/B median of ${rows.length} statuses)`);
+  if (a.spikes.length) {
+    const last = a.spikes[a.spikes.length - 1];
+    const max = a.spikes.reduce((x, y) => (y.v > x.v ? y : x));
+    const sqrt3 = a.spikes.filter((s) => !s.allPhases && s.ratio > 1.55 && s.ratio < 1.9).length;
+    const real = a.spikes.filter((s) => s.allPhases).length;
+    lines.push(`${tag("spikes")}${a.spikes.length} status(es) read far above normal - max ${max.v} V on ${PH[max.phase].toUpperCase()}, last ${ist(last.at)}` +
+      (sqrt3 ? `\n${tag("")}${sqrt3} of them one phase at ~1.73x normal   <-- the sensor reading phase-to-phase, not the supply: check this unit's voltage sensor neutral / reference wire and its connector` : "") +
+      (real ? `\n${tag("")}${real} with every phase high together - a real supply surge` : ""));
+  }
+  if (a.compared && a.differ) {
+    const w = a.worst;
+    lines.push(`${tag("vs Motor 1")}${a.differ} of ${a.compared} statuses differ over 20% from Motor 1 at the same moment` +
+      ` (worst ${w.v} V vs ${w.m} V on ${PH[w.k].toUpperCase()}, ${ist(w.at)})   <-- same supply? then this unit's voltage reading is off`);
+  } else if (a.compared) {
+    lines.push(`${tag("vs Motor 1")}matches Motor 1 within 20% (${a.compared} statuses compared)`);
+  }
   return lines;
 }
 
@@ -216,6 +266,7 @@ async function main() {
   }
   if (status?.payload?.motor_nodes) console.log(`  node flags        ${JSON.stringify(status.payload.motor_nodes)}`);
   for (const l of await currentCheck("motor1_status", "motor 1")) console.log(l);
+  for (const l of await voltageCheck("motor1_status", "motor 1 V")) console.log(l);
 
   // ---- valve units (the hub's valves topic snapshot) ----
   {
@@ -336,7 +387,11 @@ async function main() {
       : p.rtc_soft ? `  clock chip: NOT FOUND (check the DS3231 module) - ${p.ts ? "running on the hub's time meanwhile" : "waiting for the hub's time"}`
       : "  clock chip: NOT FOUND (check the DS3231 module)";
     console.log(`  clock             ${p.ts ? ist(p.ts * 1000) : "-"}${p.time_synced === false ? " (not synced)" : ""}${chip}`);
+    // Motor-node firmware 1.0.4: voltage samples its glitch filter left out
+    // since boot (vi_rms.h) - a steady count is a noisy sensor / I2C wiring.
+    if (p.vgl) console.log(`  voltage sensor    ${p.vgl} glitch sample(s) left out since its boot   <-- noisy sensor wiring: check the voltage sensor's connector and its routing away from the contactor`);
     for (const l of await currentCheck(et)) console.log(l);
+    for (const l of await voltageCheck(et)) console.log(l);
   }
 
   // ---- commands: how long each took to answer (src/bridge/cmdLog.js) ----

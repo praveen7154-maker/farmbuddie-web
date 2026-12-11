@@ -1,6 +1,12 @@
 // The failure detector - pure (no I/O), so it can be tested; see
 // failureLog.js for what each kind means and where it is stored.
 
+import { PH, median, SPIKE_RATIO, SPIKE_MIN_V } from "./voltageCheck.js";
+
+const VOLT_HISTORY = 9;
+const VOLT_HISTORY_MIN = 5;
+const VOLT_SPIKE_LOG_EVERY_MS = 60 * 60 * 1000;
+
 export const HUB_SILENCE_MS = 15 * 60 * 1000;   // idle hubs send status every 10 min, health every 5
 const FRESH_BOOT_SEC = 15 * 60;
 const LOOP_STALL_MS = 30 * 1000;
@@ -33,7 +39,7 @@ export function createFailureDetector() {
   function farmState(farmId) {
     let f = farms.get(farmId);
     if (!f) {
-      f = { lastMsgAt: null, hub: null, nodes: new Map(), online: null };
+      f = { lastMsgAt: null, hub: null, nodes: new Map(), online: null, volts: new Map() };
       farms.set(farmId, f);
     }
     return f;
@@ -213,6 +219,32 @@ export function createFailureDetector() {
       noTimeSince, clockNoted, cutKey: cutKey ?? (prev && prev.cutKey !== undefined ? prev.cutKey : null) });
   }
 
+  // A motor's voltage reading far above its own normal (voltageCheck.js):
+  // the first spike is recorded at once, later ones at most once an hour
+  // with how many there were - a sensor that glitches all day is one row an
+  // hour, not hundreds. Normal = the median of the last readings per phase.
+  function onVoltage(farmId, f, unit, p, out, atMs) {
+    if (!p.v || typeof p.v !== "object") return;
+    const v = PH.map((k) => Number(p.v[k]) || 0);
+    let s = f.volts.get(unit);
+    if (!s) { s = { hist: [[], [], []], count: 0, loggedAt: null }; f.volts.set(unit, s); }
+    const normal = s.hist.map((h) => (h.length >= VOLT_HISTORY_MIN ? median(h) : null));
+    const high = v.map((x, k) => normal[k] && normal[k] > 150 && x > SPIKE_MIN_V && x > normal[k] * SPIKE_RATIO);
+    if (high.some(Boolean)) {
+      s.count++;
+      if (s.loggedAt === null || atMs - s.loggedAt >= VOLT_SPIKE_LOG_EVERY_MS) {
+        const k = v.indexOf(Math.max(...v.filter((_, j) => high[j])));
+        out.push({ farmId, unit, kind: "voltage_spike", detail: {
+          phase: PH[k].toUpperCase(), v: v[k], normal: Math.round(normal[k]), ratio: Math.round((v[k] / normal[k]) * 100) / 100,
+          all_phases: high.every(Boolean), times: s.count } });
+        s.loggedAt = atMs;
+        s.count = 0;
+      }
+      return;   // a spike isn't "normal" - kept out of the history
+    }
+    v.forEach((x, k) => { if (x > 150) { s.hist[k].push(x); if (s.hist[k].length > VOLT_HISTORY) s.hist[k].shift(); } });
+  }
+
   return {
     onMessage(farmId, eventType, payload, atMs = Date.now()) {
       const out = [];
@@ -227,6 +259,7 @@ export function createFailureDetector() {
       if (eventType === "health_health") onHealth(farmId, f, p, out, atMs);
       const m = /^motor(\d+)_status$/.exec(eventType || "");
       if (m && p.event === undefined) {
+        onVoltage(farmId, f, `MOTOR_${m[1]}`, p, out, atMs);
         if (m[1] === "1") onMotorNodesFlags(farmId, f, p.motor_nodes, atMs, out);
         else onNodeStatus(farmId, f, `MOTOR_${m[1]}`, p, out, atMs);
       }

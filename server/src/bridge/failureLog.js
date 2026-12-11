@@ -41,6 +41,11 @@
 //                     (0 = never seen) (motor-node, Dec 2026 firmware)
 //   node_clock_missing a motor node has reported no time for over 10 min -
 //                     its clock chip (DS3231) is missing / unreadable ("rtc")
+//   voltage_spike     a motor's voltage reading far above its own normal (over
+//                     280 V and 1.25x): phase, v, normal, ratio, all_phases
+//                     (false + ~1.73x = the sensor reading phase-to-phase, not
+//                     the supply), times (since the last row - at most one an
+//                     hour per motor). See voltageCheck.js.
 //   lora_module       the hub's LoRa module doesn't answer, isn't plugged in
 //                     ("absent"), or its settings couldn't be set (e22.h)
 //   lora_speed_reverted a LoRa speed change the hub undid: a unit wasn't
