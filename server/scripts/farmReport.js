@@ -214,6 +214,9 @@ async function main() {
     if (h.crash) console.log(`  last crash        ${h.crash}`);
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
       `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}`);
+    // Master unit firmware 1.0.6, V1 board: voltage samples its glitch filter
+    // left out since boot (vi_rms.h) - same as the motor units' "vgl".
+    if (h.vgl) console.log(`  voltage sensor    ${h.vgl} glitch sample(s) left out since its boot   <-- noisy sensor wiring: check the voltage sensor's connector and its routing away from the contactor`);
     if (h.stack_free) console.log(`  task stack free   ${Object.entries(h.stack_free).map(([k, v]) => `${k} ${v} B`).join(", ")}`);
     if (h.mesh) {
       const m = h.mesh;
