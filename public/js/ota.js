@@ -34,7 +34,14 @@ const ERROR_TEXT = {
   chunked_not_supported: "Download server used chunked transfer",
   too_many_redirects: "Too many redirects on the download link",
   connect_failed: "Couldn't reach the download server",
-  connect_no_memory: "Hub had no free memory for the download connection - it restarted, resend",
+  connect_no_memory: "Hub had no free memory for the download connection - it restarted; resend once, 10 min after it's back",
+  // Out of memory at the start of a download - mostly in the first minutes
+  // after a restart (farm 0002, 12-13: 6 quick retries, each seconds after
+  // the restart the last failure caused). Firmware 1.0.6 and later wait out
+  // those minutes and retry once by themselves.
+  task_create_failed: "Hub had no free memory to start the download - it restarted; resend once, 10 min after it's back",
+  no_memory: "Hub had no free memory to start the download - it restarted; resend once, 10 min after it's back",
+  "No Error": "Hub had no free memory to start the download (older firmware's wording) - it restarted; resend once, 10 min after it's back",
   no_response: "Download server didn't answer",
   // Node images - hub staging step and the units themselves.
   no_units: "This farm has no unit of this kind - nothing to update",
