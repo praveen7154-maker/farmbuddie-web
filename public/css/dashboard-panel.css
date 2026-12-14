@@ -270,3 +270,19 @@
 .panel-table-wrapper::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ================= 2026-12: Back button + database-style rows =================
+   Header: "← Back" then the title (was the title and a bare ✕). The list uses
+   records.css's card rows (.rx-row), the same as the Farmer / Distributor
+   Database pages, fitted to the panel's width. */
+.panel-header { justify-content: flex-start; gap: 14px; }
+#dashboardFarmerPanel .rx { gap: 0; max-width: none; margin: 0; }
+#dashboardFarmerPanel .rx-row { grid-template-columns: 140px minmax(0, 1fr) auto; }
+#dashboardFarmerPanel .rx-main { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+#dashboardFarmerPanel .rx-foot { margin-top: 16px; }
+#dashboardFarmerPanel .rx-foot .rx-count { margin: 0; }
+@media (max-width: 640px) {
+  #dashboardFarmerPanel .rx-row { grid-template-columns: minmax(0, 1fr) auto; }
+  #dashboardFarmerPanel .rx-main { grid-column: 1 / -1; grid-row: 2; }
+}
+#dashboardFarmerPanel .panel-top-actions input { width: min(100%, 420px); }

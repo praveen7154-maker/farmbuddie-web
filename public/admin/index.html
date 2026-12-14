@@ -28,6 +28,7 @@
   <link rel="stylesheet" href="/css/admin-mobile.css">
   <link rel="stylesheet" href="/css/theme-dark.generated.css">
   <link rel="stylesheet" href="/css/admin-shell.css">
+  <link rel="stylesheet" href="/css/records.css">
   <!-- Menu clicks feel instant: Chrome/Edge prepare the admin page you point
        at (hover / touch) in the background, so the click just shows it. -->
   <script type="speculationrules">
@@ -121,90 +122,27 @@
 
   <!-- HEADER -->
   <div class="panel-header">
+    <button type="button" class="fbx-back" id="closePanelBtn" aria-label="Back to the dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>Back</button>
     <h2>👨‍🌾 Farmer Details</h2>
-    <button class="panel-close" id="closePanelBtn">✕</button>
   </div>
 
   <!-- SEARCH -->
- <div class="panel-top-actions">
+  <div class="panel-top-actions">
+    <input type="text" id="searchInput" placeholder="Search by Farm Buddie ID, name or mobile">
+  </div>
 
-
-  <input
-    type="text"
-    id="searchInput"
-    placeholder="Search by Farm Buddie ID">
-
-</div>
-
-  <!-- TABLE + PAGINATION INSIDE PANEL -->
-  <div class="panel-table-wrapper">
-
-    <table class="panel-table fb-table">
-      <thead>
-  <tr>
-
-    <!-- 🔢 SERIAL NUMBER COLUMN -->
-    <th>#</th>
-
-    <!-- FARM ID -->
-    <th>
-      <div class="fb-th-wrapper">
-        <span class="fb-th-label">Farm Buddie ID</span>
-        <span class="fb-filter-icon" data-col="1">
-          <svg viewBox="0 0 24 24" width="13" height="13">
-            <path fill="currentColor"
-              d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/>
-          </svg>
-        </span>
-        <div class="fb-filter-dropdown"></div>
-      </div>
-    </th>
-
-    <th>Name</th>
-    <th>Variant</th>
-
-    <!-- ❌ DEVICE ID REMOVED -->
-
-    <th>
-      <div class="fb-th-wrapper">
-        <span class="fb-th-label">Mobile</span>
-        <span class="fb-filter-icon" data-col="4">
-          <svg viewBox="0 0 24 24" width="13" height="13">
-            <path fill="currentColor"
-              d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/>
-          </svg>
-        </span>
-        <div class="fb-filter-dropdown"></div>
-      </div>
-    </th>
-
-    <th>Status</th>
-
-  </tr>
-</thead>
-
-
-      <tbody id="panelFarmerTable"></tbody>
-    </table>
-
-    <!-- ✅ Pagination INSIDE PANEL -->
-    <div class="fb-table-pagination">
-      <div class="fb-page-info">
-        Showing <span id="fbStart">0</span> to 
-        <span id="fbEnd">0</span> of 
-        <span id="fbTotal">0</span> entries
-      </div>
-      <div class="fb-pagination-controls" id="fbPagination"></div>
+  <!-- LIST + PAGER: the Farmer / Distributor Database rows (records.css) -->
+  <div class="panel-table-wrapper rx">
+    <div class="rx-list" id="panelList"></div>
+    <div class="rx-foot">
+      <p class="rx-count" id="panelCount" aria-live="polite"></p>
+      <nav class="rx-pager" id="panelPager" aria-label="Pages"></nav>
     </div>
-
   </div>
 
 </div>
 
 </main>
-
-<!-- Pagination Logic -->
-<script src="/js/table-pagination.js"></script>
 
 <!-- Page Logic -->
 <script type="module" src="/js/index.js"></script>

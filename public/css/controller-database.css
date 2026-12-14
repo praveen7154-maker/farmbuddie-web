@@ -1054,3 +1054,5 @@
 #uploadPreviewModal .fb-table td:nth-child(4){
     width:120px;
 }
+/* Farmer Details side panel: "← Back" then the title (was the title and a bare ✖). */
+#farmerPanel .fb-side-header { justify-content: flex-start; gap: 14px; }

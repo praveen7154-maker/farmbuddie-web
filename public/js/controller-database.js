@@ -761,8 +761,8 @@ window.openFarmerPanel = async function (farmBuddieId, controllerDocId) {
     panel.className = "fb-side-panel hidden";
     panel.innerHTML = `
       <div class="fb-side-header">
+        <button type="button" class="fbx-back" onclick="closeFarmerPanel()" aria-label="Back to the controller list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>Back</button>
         <h3>👨‍🌾 Farmer Details</h3>
-        <button onclick="closeFarmerPanel()">✖</button>
       </div>
       <div class="fb-side-body" id="farmerPanelBody">Loading…</div>
     `;

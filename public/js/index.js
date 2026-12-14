@@ -1,4 +1,3 @@
-/* global initTablePagination */   // /js/table-pagination.js, a plain <script> on the same page
 import { auth, db } from "/js/firebase-init.js";
 import {
   collection,
@@ -12,6 +11,7 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js";
 
+import { icon, renderPager } from "/js/records-ui.js";
 import {
   startDataStore,
   warmDataStore,
@@ -45,6 +45,12 @@ document.getElementById("logoutBtn")?.addEventListener("click", () => {
 let allFarmers = [];
 let allDistributors = [];
 let panelData = [];
+// The side panel's list - the same card rows and pager as the Farmer /
+// Distributor Database pages (records.css, records-ui.js).
+const PANEL_PAGE_SIZE = 8;
+let panelMode = "farmer";   // or "distributor"
+let panelPage = 1;
+let panelShown = [];
 
 /* ================= RENDER DASHBOARD ================= */
 // Synchronous now - reads the already-live, already-cached arrays
@@ -172,20 +178,20 @@ function attachCardClicks() {
 }
 
 /* ================= FARMER PANEL ================= */
+function openPanel(mode, title, placeholder, data) {
+  document.getElementById("dashboardFarmerPanel").classList.remove("hidden");
+  document.querySelector(".panel-header h2").textContent = title;
+  const search = document.getElementById("searchInput");
+  search.setAttribute("placeholder", placeholder);
+  search.value = "";
+  panelMode = mode;
+  panelData = data;
+  panelPage = 1;
+  renderPanelList(panelData);
+}
+
 function openFarmerPanel(filter) {
-
-  const panel = document.getElementById("dashboardFarmerPanel");
-  panel.classList.remove("hidden");
-
-  document.querySelector(".panel-header h2").textContent =
-    "👨‍🌾 Farmer Details";
-
-  document.getElementById("searchInput")
-    .setAttribute("placeholder", "Search by Farm Buddie ID");
-
-  setFarmerTableHeader();
-  panelData = applyFarmerFilter(filter);
-  renderFarmerTable(panelData);
+  openPanel("farmer", "👨‍🌾 Farmer Details", "Search by Farm Buddie ID, name or mobile", applyFarmerFilter(filter));
 }
 
 function applyFarmerFilter(filter) {
@@ -213,19 +219,7 @@ function applyFarmerFilter(filter) {
 
 /* ================= DISTRIBUTOR PANEL ================= */
 function openDistributorPanel(filter) {
-
-  const panel = document.getElementById("dashboardFarmerPanel");
-  panel.classList.remove("hidden");
-
-  document.querySelector(".panel-header h2").textContent =
-    "🏢 Distributor Details";
-
-  document.getElementById("searchInput")
-    .setAttribute("placeholder", "Search by Distributor ID");
-
-  setDistributorTableHeader(); 
-  panelData = applyDistributorFilter(filter);
-  renderDistributorTable(panelData);
+  openPanel("distributor", "🏢 Distributor Details", "Search by Distributor ID, name or mobile", applyDistributorFilter(filter));
 }
 
 function applyDistributorFilter(filter) {
@@ -240,150 +234,73 @@ function applyDistributorFilter(filter) {
 }
 
 
-/* ================= TABLE HEADER SWITCH ================= */
-function setFarmerTableHeader() {
-
-  const thead = document.querySelector("#dashboardFarmerPanel .fb-table thead");
-
-  thead.innerHTML = `
-    <tr>
-      <th>#</th>
-      <th>Farm Buddie ID</th>
-      <th>Name</th>
-      <th>Variant</th>
-      <th>Mobile</th>
-      <th>Status</th>
-    </tr>
-  `;
+/* ================= PANEL LIST ================= */
+function farmerRow(f, i) {
+  const active = f.status !== "inactive";
+  return `<article class="rx-row" data-tone="${active ? "green" : "grey"}" style="animation-delay:${Math.min(i, 12) * 18}ms">
+    <div class="rx-id"><b>${esc(f.farmBuddieId || "-")}</b>${f.controller?.variant ? `<span class="rx-tag" data-tone="blue">${esc(f.controller.variant)}</span>` : ""}</div>
+    <div class="rx-main">
+      <div class="rx-name">${esc(f.name || "-")}<em>${esc(f.farmDetails?.location || f.address || "")}</em></div>
+      <div><small>Mobile</small><span class="rx-mono">${esc(f.primaryMobile || "-")}</span></div>
+    </div>
+    <div class="rx-side">
+      <span class="rx-tag" data-tone="${active ? "green" : "red"}">${active ? "Active" : "Inactive"}</span>
+      ${f.id ? `<button type="button" class="rx-icon" data-view="/admin/farmer-view.html?id=${encodeURIComponent(f.id)}" title="View" aria-label="View ${esc(f.farmBuddieId || "")}">${icon("eye")}</button>` : ""}
+    </div>
+  </article>`;
 }
 
-function setDistributorTableHeader() {
-
-  const thead = document.querySelector("#dashboardFarmerPanel .fb-table thead");
-
-  thead.innerHTML = `
-    <tr>
-      <th>#</th>
-      <th>Distributor ID</th>
-      <th>Company / Person Name</th>
-      <th>Mobile</th>
-      <th>Status</th>
-    </tr>
-  `;
+function distributorRow(d, i) {
+  const active = d.status !== "inactive";
+  return `<article class="rx-row" data-tone="${active ? "green" : "grey"}" style="animation-delay:${Math.min(i, 12) * 18}ms">
+    <div class="rx-id"><b>${esc(d.distributorId || "-")}</b></div>
+    <div class="rx-main">
+      <div class="rx-name">${esc(d.name || "-")}<em>${esc(d.address || d.city || "")}</em></div>
+      <div><small>Mobile</small><span class="rx-mono">${esc(d.primaryMobile || "-")}</span></div>
+    </div>
+    <div class="rx-side">
+      <span class="rx-tag" data-tone="${active ? "green" : "red"}">${active ? "Active" : "Inactive"}</span>
+      ${d.id ? `<button type="button" class="rx-icon" data-view="/admin/distributor-view.html?id=${encodeURIComponent(d.id)}" title="View" aria-label="View ${esc(d.distributorId || "")}">${icon("eye")}</button>` : ""}
+    </div>
+  </article>`;
 }
 
-/* ================= FARMER TABLE ================= */
-function renderFarmerTable(data) {
-
-  const tbody = document.getElementById("panelFarmerTable");
-  tbody.innerHTML = "";
-
-  if (!data.length) {
-    tbody.innerHTML =
-      `<tr><td colspan="6" style="text-align:center">No farmers found</td></tr>`;
-    return;
-  }
-
-  let index = 1;
-
-  data.forEach(f => {
-
-    const tr = document.createElement("tr");
-    if (f.status === "inactive")
-      tr.classList.add("inactive-row");
-
-    tr.innerHTML = `
-      <td>${index++}</td>
-      <td>${esc(f.farmBuddieId || "-")}</td>
-      <td>${esc(f.name || "-")}</td>
-      <td>${esc(f.controller?.variant || "-")}</td>
-      <td>${esc(f.primaryMobile || "-")}</td>
-      <td>
-        <span class="status ${esc(f.status)}">
-          ${esc(f.status || "-")}
-        </span>
-      </td>
-    `;
-
-    tbody.appendChild(tr);
-  });
-
-  setTimeout(() => {
-    initTablePagination("#dashboardFarmerPanel .fb-table", 8);
-  }, 100);
+function renderPanelList(data) {
+  panelShown = data;
+  const pages = Math.max(1, Math.ceil(data.length / PANEL_PAGE_SIZE));
+  panelPage = Math.min(Math.max(1, panelPage), pages);
+  const start = (panelPage - 1) * PANEL_PAGE_SIZE;
+  const slice = data.slice(start, start + PANEL_PAGE_SIZE);
+  const what = panelMode === "farmer" ? "farmers" : "distributors";
+  const row = panelMode === "farmer" ? farmerRow : distributorRow;
+  document.getElementById("panelList").innerHTML = slice.length
+    ? slice.map(row).join("")
+    : `<div class="rx-empty">${icon("inbox")}<p>No ${what} found</p></div>`;
+  document.getElementById("panelCount").textContent = data.length
+    ? `Showing ${start + 1}–${start + slice.length} of ${data.length} ${what}` : "";
+  renderPager(document.getElementById("panelPager"), panelPage, pages);
 }
 
-/* ================= DISTRIBUTOR TABLE ================= */
-function renderDistributorTable(data) {
+document.getElementById("panelPager")?.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-page]");
+  if (!b || b.disabled) return;
+  panelPage = Number(b.dataset.page);
+  renderPanelList(panelShown);
+  document.querySelector("#dashboardFarmerPanel .panel-table-wrapper")?.scrollTo({ top: 0, behavior: "smooth" });
+});
 
-  const tbody = document.getElementById("panelFarmerTable");
-  tbody.innerHTML = "";
-
-  if (!data.length) {
-    tbody.innerHTML =
-      `<tr><td colspan="5" style="text-align:center">No distributors found</td></tr>`;
-    return;
-  }
-
-  let index = 1;
-
-  data.forEach(d => {
-
-    const tr = document.createElement("tr");
-    if (d.status === "inactive")
-      tr.classList.add("inactive-row");
-
-    tr.innerHTML = `
-      <td>${index++}</td>
-      <td>${esc(d.distributorId || "-")}</td>
-      <td>${esc(d.name || "-")}</td>
-      <td>${esc(d.primaryMobile || "-")}</td>
-      <td>
-        <span class="status ${esc(d.status)}">
-          ${esc(d.status || "-")}
-        </span>
-      </td>
-    `;
-
-    tbody.appendChild(tr);
-  });
-
-  setTimeout(() => {
-    initTablePagination("#dashboardFarmerPanel .fb-table", 8);
-  }, 100);
-}
+document.getElementById("panelList")?.addEventListener("click", (e) => {
+  const v = e.target.closest("[data-view]");
+  if (v) window.location.href = v.dataset.view;
+});
 
 /* ================= SEARCH ================= */
-document.getElementById("searchInput")?.addEventListener("input", e => {
-
-  const v = e.target.value.toLowerCase();
-
-  const isDistributorMode =
-    document.querySelector(".panel-header h2")
-      .textContent.includes("Distributor");
-
-  let filtered;
-
-  if (isDistributorMode) {
-
-    filtered = panelData.filter(d =>
-      d.distributorId?.toLowerCase().includes(v) ||
-      d.name?.toLowerCase().includes(v) ||
-      d.primaryMobile?.includes(v)
-    );
-
-    renderDistributorTable(filtered);
-
-  } else {
-
-    filtered = panelData.filter(f =>
-      f.farmBuddieId?.toLowerCase().includes(v) ||
-      f.name?.toLowerCase().includes(v) ||
-      f.primaryMobile?.includes(v)
-    );
-
-    renderFarmerTable(filtered);
-  }
+document.getElementById("searchInput")?.addEventListener("input", (e) => {
+  const v = e.target.value.trim().toLowerCase();
+  const id = panelMode === "farmer" ? "farmBuddieId" : "distributorId";
+  panelPage = 1;
+  renderPanelList(!v ? panelData : panelData.filter((x) =>
+    x[id]?.toLowerCase().includes(v) || x.name?.toLowerCase().includes(v) || x.primaryMobile?.includes(v)));
 });
 
 /* ================= CLOSE PANEL ================= */
