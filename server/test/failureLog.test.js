@@ -231,3 +231,17 @@ test("hub: its record of a server link outage, once per record (hub 1.0.4)", () 
   assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10200 }, 1200000), []);
   assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10500, last_outage: lo2 }, 1500000), []);
 });
+
+test("hub task stack nearly used up: once per task per boot", () => {
+  const d = createFailureDetector();
+  const t = 2_000_000;
+  const h = (up, sf) => d.onMessage("0005", "health_health", { device_uptime_sec: up, fw_version: "1.0.8", stack_free: sf }, t + up * 1000);
+  assert.deepEqual(h(5000, { loop: 5000, safety: 2000 }), []);
+  const r = h(5300, { loop: 900, safety: 2000 });
+  assert.deepEqual(kinds(r), ["hub:hub_stack_low"]);
+  assert.deepEqual(r[0].detail, { task: "loop", free: 900, fw: "1.0.8" });
+  assert.deepEqual(h(5600, { loop: 880, safety: 1800 }), []);   // same task, same boot: once
+  assert.deepEqual(kinds(h(5900, { loop: 880, safety: 700 })), ["hub:hub_stack_low"]);   // another task
+  // A new boot: noted again.
+  assert.ok(kinds(h(20, { loop: 800 })).includes("hub:hub_stack_low"));
+});

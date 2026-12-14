@@ -12,6 +12,8 @@ const FRESH_BOOT_SEC = 15 * 60;
 const LOOP_STALL_MS = 30 * 1000;
 const MESH_SLOW_UPDATE_MS = 10 * 1000;   // one mesh.update() this long: the mesh task got stuck
 const LOW_BLOCK_BYTES = 30 * 1024;
+// A hub task with less than this much stack left (health stack_free).
+const STACK_LOW_BYTES = 1024;
 const NODE_CLOCK_MISSING_MS = 10 * 60 * 1000;   // a node with no time this long has a clock chip problem
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -94,6 +96,19 @@ export function createFailureDetector() {
       out.push({ farmId, unit: "hub", kind: "hub_low_memory", detail: { max_alloc_heap: block, free_heap: num(p.free_heap) } });
       lowMemNoted = true;
     }
+    // A task stack nearly used up (hub 1.0.8 sized its stacks from farm
+    // health - see Motor main.cpp / mesh_bridge.cpp): once per task per boot.
+    const stacks = p.stack_free && typeof p.stack_free === "object" ? p.stack_free : null;
+    const stackLowNoted = sameBoot && prev.stackLowNoted ? { ...prev.stackLowNoted } : {};
+    if (stacks) {
+      for (const [task, v] of Object.entries(stacks)) {
+        const free = num(v);
+        if (free !== null && free < STACK_LOW_BYTES && !stackLowNoted[task]) {
+          out.push({ farmId, unit: "hub", kind: "hub_stack_low", detail: { task, free, fw } });
+          stackLowNoted[task] = true;
+        }
+      }
+    }
     const mesh = p.mesh && typeof p.mesh === "object" ? p.mesh : null;
     if (mesh) {
       const busy = num(mesh.loop_busy_max_ms);
@@ -142,7 +157,7 @@ export function createFailureDetector() {
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
       wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange,
-      outageKey };
+      outageKey, stackLowNoted };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
