@@ -25,7 +25,8 @@ const STATES = ["Andaman and Nicobar Islands", "Andhra Pradesh", "Arunachal Prad
 const CAT_LABEL = { controller: "Controller", node: "Node", valve: "Valve", accessory: "Accessory", power: "Power", system: "System", service: "Service" };
 const ROLE_LABEL = {
   hub: "Master hub", motor_node: "Motor node", valve_node: "Valve node", valve: "Valve", transformer: "Transformer", antenna: "Antenna",
-  battery: "Battery", backwash: "Filter backwash", install_site: "Installation per site", install_point: "Installation per valve point", transport: "Transport"
+  battery: "Battery", backwash: "Filter backwash", install_site: "Installation per site", install_point: "Installation per valve point", transport: "Transport",
+  water_level: "Water level monitor node", other: "Others"
 };
 const WHO = { owner: "Admin · all pricing rights", approver: "Pricing approver", editor: "Pricing editor", viewer: "Pricing viewer" };
 

@@ -666,3 +666,8 @@ test("mrpView: MRP without GST as the shown price, totals still add up", async (
   const odd = mrpView([{ mrp: 1000000, gstBp: 1800, listPrice: 800000, qty: 1 }]);
   assert.equal(odd.lines[0].unit, 847400);
 });
+
+test("product roles include the water level node and Others (catalogue only)", () => {
+  assert.ok(R.ROLES.includes("water_level"));
+  assert.ok(R.ROLES.includes("other"));
+});

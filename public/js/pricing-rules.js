@@ -22,8 +22,9 @@ export const DISCLAIMER = "This is an estimate, not an invoice. Final price may 
 export const CATEGORIES = ["controller", "node", "valve", "accessory", "power", "system", "service"];
 // What the Quick builder looks for - a product's job in a system. Free text
 // would let a typo break the builder, so it's a fixed list.
+// water_level / other: for the catalogue only - the quick builder doesn't add them.
 export const ROLES = ["hub", "motor_node", "valve_node", "valve", "transformer", "antenna", "battery", "backwash",
-  "install_site", "install_point", "transport"];
+  "install_site", "install_point", "transport", "water_level", "other"];
 export const VALVE_TYPES = {
   solenoid24: "24V AC Solenoid",
   butterfly230: "230V AC Butterfly",
