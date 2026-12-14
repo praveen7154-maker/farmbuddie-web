@@ -229,6 +229,12 @@ async function main() {
         console.log(`  mesh task         longest update ${m.update_max_ms} ms, longest send wait ${m.lock_wait_max_ms ?? "-"} ms (last 5 min), ` +
           `sends skipped (mesh busy) ${m.busy_skips ?? 0} since boot${m.busy_skips ? "   <-- the mesh task got stuck" : ""}`);
       }
+      // Hub 1.0.8 (patched painlessMesh): messages refused on a full link
+      // send list, and received messages dropped for want of memory.
+      if (m.send_drops !== undefined) {
+        console.log(`  mesh buffers      full-link drops ${m.send_drops}, no-memory receive drops ${m.rx_nomem ?? 0} since boot` +
+          `${m.rx_nomem ? "   <-- the hub ran out of memory" : ""}`);
+      }
       // Units that joined the hub's WiFi but whose mesh link never followed -
       // the hub didn't take the link (hub firmware of Dec 2026, numbered 1.0.1 - mesh_join_watch.h).
       if (m.wifi_joins !== undefined) {
