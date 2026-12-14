@@ -496,7 +496,7 @@ async function refreshRelease() {
 
 function renderRelease({ release, summary, targets, nodeSummary, nodes }) {
   const node = release.product && release.product !== "hub";
-  $("progressTitle").textContent = `- #${release.id}, ${PRODUCT_TEXT[release.product] || PRODUCT_TEXT.hub} ${release.version}, ${release.mode === "all" ? "all farms" : "selected farms"}, ${fmtTime(release.createdAt)}`;
+  $("progressTitle").textContent = `- #${release.seq ?? release.id}, ${PRODUCT_TEXT[release.product] || PRODUCT_TEXT.hub} ${release.version}, ${release.mode === "all" ? "all farms" : "selected farms"}, ${fmtTime(release.createdAt)}`;
   $("nodeSection").hidden = !node;
   if (node) renderNodes(release, nodeSummary, nodes || []);
   $("sumUpdated").textContent = summary.updated;
@@ -603,6 +603,7 @@ $("retryBtn").addEventListener("click", async () => {
 // ---------------- history ----------------
 const historySelected = new Set();   // release ids ticked for deletion, kept across pages
 let historyShownIds = [];
+const historySeq = new Map();   // release id -> the number shown (seq: oldest kept = 1)
 
 async function loadHistory() {
   const product = $("historyProductFilter").value;
@@ -618,6 +619,7 @@ async function loadHistory() {
     return loadHistory();
   }
   historyShownIds = releases.map((r) => r.id);
+  for (const r of releases) historySeq.set(r.id, r.seq ?? r.id);
   renderPager($("historyPager"), d.page || 1, Math.max(1, Math.ceil(total / PAGE_SIZE)), total, "releases",
     (p) => { historyPage = p; loadHistory().catch((err) => showPageError(err.message)); });
   updateHistorySelection();
@@ -632,7 +634,7 @@ async function loadHistory() {
     const shown = r.stoppedAt ? `⏹ Stopped - ${result}` : result;
     return `<tr data-id="${r.id}">
       <td class="ota-check-col"><input type="checkbox" class="historyPick" value="${r.id}" ${historySelected.has(r.id) ? "checked" : ""}></td>
-      <td>${r.id}</td><td>${esc(PRODUCT_TEXT[r.product] || PRODUCT_TEXT.hub)}</td><td>${esc(r.version)}</td><td>${r.mode === "all" ? "All farms" : `${s.total} farm${s.total > 1 ? "s" : ""}`}</td>
+      <td>${r.seq ?? r.id}</td><td>${esc(PRODUCT_TEXT[r.product] || PRODUCT_TEXT.hub)}</td><td>${esc(r.version)}</td><td>${r.mode === "all" ? "All farms" : `${s.total} farm${s.total > 1 ? "s" : ""}`}</td>
       <td>${esc(shown)}</td><td>${esc(r.createdBy || "-")}</td><td>${fmtTime(r.createdAt)}</td></tr>`;
   }).join("") : `<tr><td colspan="8">${q || product ? "No release matches" : "No releases yet"}</td></tr>`;
   updateHistorySelection();
@@ -676,7 +678,8 @@ $("historyBody").addEventListener("click", (e) => {
 $("historyDeleteBtn").addEventListener("click", async () => {
   const ids = [...historySelected].sort((a, b) => a - b);
   if (!ids.length) return;
-  if (!confirm(`Delete ${ids.length} release record${ids.length > 1 ? "s" : ""} (#${ids.join(", #")})?\n\n` +
+  const shown = ids.map((id) => historySeq.get(id) ?? id).sort((a, b) => a - b);
+  if (!confirm(`Delete ${ids.length} release record${ids.length > 1 ? "s" : ""} (#${shown.join(", #")})?\n\n` +
     "Only the records go - hubs and units keep the firmware they run. A hub still downloading one of these " +
     "will fail the download and stay on its current firmware. This can't be undone.")) return;
   $("historyDeleteBtn").disabled = true;
@@ -690,6 +693,7 @@ $("historyDeleteBtn").addEventListener("click", async () => {
       $("progressCard").hidden = true;
     }
     historySelected.clear();
+    historySeq.clear();   // the numbers after them move up
     showPageError("");
     await loadHistory();
     $("historyStatus").textContent = `Deleted ${r.deleted} release record${r.deleted === 1 ? "" : "s"}.`;

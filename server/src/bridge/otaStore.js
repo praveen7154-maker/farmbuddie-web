@@ -77,8 +77,12 @@ const releaseCols = `id, sha256, version, product, url, signature, mode, created
 const nodeCols = `farm_id AS "farmId", node, product, state, percent, error, version, updated_at AS "updatedAt"`;
 
 // History filter: product ($p, null = all) and search text ($q, null = none).
+// A release's number as the admin page shows it: its place among the
+// releases still kept, oldest = 1 - no gaps after deletions (the id is
+// never reused, so it has them).
+const seqExpr = `(SELECT count(*)::int FROM ota_releases x WHERE x.id <= r.id)`;
 const releaseWhere = (p, q) => `(${p}::text IS NULL OR r.product = ${p})
-  AND (${q}::text IS NULL OR r.id::text = ${q} OR strpos(lower(r.version), lower(${q})) > 0
+  AND (${q}::text IS NULL OR ${seqExpr}::text = ${q} OR strpos(lower(r.version), lower(${q})) > 0
        OR strpos(lower(COALESCE(r.created_by, '')), lower(${q})) > 0
        OR EXISTS (SELECT 1 FROM ota_release_targets t WHERE t.release_id = r.id AND t.farm_id = ${q}))`;
 
@@ -131,7 +135,7 @@ export const pgOtaStore = {
 
   async getRelease(id) {
     if (!Number.isFinite(id)) return null;
-    const { rows } = await pool.query(`SELECT ${releaseCols} FROM ota_releases WHERE id = $1`, [id]);
+    const { rows } = await pool.query(`SELECT ${releaseCols}, ${seqExpr} AS seq FROM ota_releases r WHERE r.id = $1`, [id]);
     if (!rows[0]) return null;
     const t = await pool.query(`SELECT ${targetCols} FROM ota_release_targets WHERE release_id = $1 ORDER BY farm_id`, [id]);
     const n = await pool.query(`SELECT ${nodeCols} FROM ota_node_status WHERE release_id = $1 ORDER BY farm_id, node`, [id]);
@@ -139,10 +143,10 @@ export const pgOtaStore = {
   },
 
   // Newest first, one page at a time; product = null for every kind; q =
-  // search text (release number, version, who sent it, or a farm ID it went to).
+  // search text (release number - seq, see seqExpr - version, who sent it, or a farm ID it went to).
   async listReleases(limit, offset = 0, product = null, q = null) {
     const { rows } = await pool.query(
-      `SELECT ${releaseCols} FROM ota_releases r WHERE ${releaseWhere("$3", "$4")}
+      `SELECT ${releaseCols}, ${seqExpr} AS seq FROM ota_releases r WHERE ${releaseWhere("$3", "$4")}
        ORDER BY id DESC LIMIT $1 OFFSET $2`,
       [limit, offset, product, q || null]
     );

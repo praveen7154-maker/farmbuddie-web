@@ -65,10 +65,16 @@ export function otaStore() {
       });
       return id;
     },
-    async getRelease(id) { const r = find(Number(id)); return r ? JSON.parse(JSON.stringify(r)) : null; },
+    async getRelease(id) {
+      const r = find(Number(id));
+      if (!r) return null;
+      const out = JSON.parse(JSON.stringify(r));
+      out.release.seq = seqOf(r);
+      return out;
+    },
     async listReleases(limit, offset = 0, product = null, q = null) {
       return releases.filter((r) => match(r, product, q)).reverse().slice(offset, offset + limit)
-        .map((r) => ({ release: r.release, targets: r.targets.map((t) => ({ state: t.state, error: t.error })), nodes: r.nodes.map((n) => ({ state: n.state })) }));
+        .map((r) => ({ release: { ...r.release, seq: seqOf(r) }, targets: r.targets.map((t) => ({ state: t.state, error: t.error })), nodes: r.nodes.map((n) => ({ state: n.state })) }));
     },
     async latestReleaseVersions() {
       const out = {};
@@ -108,11 +114,13 @@ export function otaStore() {
         version: payload.version || n.version || null, updatedAt: at });
     }
   };
+  // Place among the releases kept, oldest = 1 (pgOtaStore's seqExpr).
+  function seqOf(r) { return releases.filter((x) => x.release.id <= r.release.id).length; }
   function match(r, product, q) {
     if (product && r.release.product !== product) return false;
     if (!q) return true;
     const s = q.toLowerCase();
-    return String(r.release.id) === q || r.release.version.toLowerCase().includes(s) || (r.release.createdBy || "").toLowerCase().includes(s) ||
+    return String(seqOf(r)) === q || r.release.version.toLowerCase().includes(s) || (r.release.createdBy || "").toLowerCase().includes(s) ||
       r.targets.some((t) => t.farmId === q);
   }
 }
