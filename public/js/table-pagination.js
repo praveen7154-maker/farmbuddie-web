@@ -3,6 +3,7 @@
    (Filter enabled only for Variant, Status, Farmer ID)
 ===================================================== */
 
+/* exported initTablePagination */   // a global: loaded as a plain <script> by admin/index.html and admin/vps-status.html
 function initTablePagination(tableSelector, rowsPerPage = 10) {
 
   const table = document.querySelector(tableSelector);

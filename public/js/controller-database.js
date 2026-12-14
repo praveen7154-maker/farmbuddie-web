@@ -781,12 +781,6 @@ window.openFarmerPanel = async function (farmBuddieId, controllerDocId) {
     return;
   }
 
-  const appUsersHtml = (f.appUsers?.length)
-    ? f.appUsers.map(u =>
-        `<div class="info-item"><b>${esc(u.name)}</b>: ${esc(u.mobile)}</div>`
-      ).join("")
-    : `<div class="info-item full">No additional app users</div>`;
-
   document.getElementById("farmerPanelBody").innerHTML = `
 
   <!-- FARMER IDENTITY -->

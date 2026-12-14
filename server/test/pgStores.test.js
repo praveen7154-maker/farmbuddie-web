@@ -22,7 +22,6 @@ test("postgres stores work against a real database", { skip: url ? false : "set 
     ok("all schemas create, and re-run safely");
 
     // events
-    const t0 = new Date();
     await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "motor1_status", payload: { state: 1, event: 7 } });
     await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "motor2_status", payload: { state: 0 } });
     await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "valves_status", payload: { open: [] } });

@@ -20,7 +20,6 @@ import {
   getDoc,
   getDocFromCache,
   updateDoc,
-  setDoc,
   serverTimestamp,
   collection,
   query,
@@ -77,9 +76,7 @@ if (!docId) {
 
 /* ================= STORE FARM BUDDIE ID ================= */
 let currentFarmBuddieId = "";
-let existingDocuments = {};
 let isPrimaryFarmGlobal = false;
-let totalFarmsForFarmer = 1;
 let currentIdentityId = "";
 let originalAadhaar = "";
 let aadhaarUrl = "";
@@ -281,13 +278,6 @@ function fillFarmer(f) {
         const farmNumber = f.farmNumber?.trim() || "Farm 1";
         isPrimaryFarmGlobal = farmNumber === "Farm 1";
 
-        /* 🔎 COUNT TOTAL FARMS FOR THIS AADHAAR */
-        if (f.aadhaarNumber) {
-          getDocs(query(collection(db, "farmers"), where("aadhaarNumber", "==", f.aadhaarNumber)))
-            .then((farmSnap) => { totalFarmsForFarmer = farmSnap.size; })
-            .catch((err) => console.warn("farm count:", err));
-        }
-
         /* ---------- FARM 2–5 ---------- */
         if (!isPrimaryFarmGlobal) {
 
@@ -349,7 +339,6 @@ fillValveConfig(f.valveConfig);
 nodeMapping?.fill(f.nodes);
 
   currentFarmBuddieId = f.farmBuddieId || "";
-  existingDocuments = f.documents || {};
   aadhaarUrl = f.documents?.aadhaarUrl || "";
   otherDocUrl = f.documents?.otherDocUrl || "";
   farmerPhotoUrl = f.documents?.farmerPhotoUrl || "";
@@ -412,7 +401,7 @@ nodeMapping?.fill(f.nodes);
 
   if (networkTypeElement && f.network?.type) {
     networkTypeElement.value = f.network.type;
-    handleNetworkType();
+    window.handleNetworkType();
   }
 
   mcuVariant.value = f.controller?.variant || "";
@@ -747,7 +736,7 @@ if (upgradeToggle) {
       alert("Variant Upgrade Mode Enabled");
 
           // 🔥 call same onboarding logic
-    await handleMcuVariant();
+    await window.handleMcuVariant();
     }
 
   });
@@ -762,7 +751,7 @@ mcuVariant.addEventListener("change", async function () {
   mcuSerial.value = "";
 
   // 🔥 Reload serial list for new variant
-  await handleMcuVariant();
+  await window.handleMcuVariant();
 
   handleVariantMotorValve(false); // Upgrade mode
 });
@@ -830,7 +819,6 @@ window.updateFarmer = async function () {
     const secondaryMobileRaw = secondaryMobile.value.trim();
     const aadhaarRaw = aadhaarNumber.value.trim();
     const emailValue = emailId ? emailId.value.trim() : "";
-    const cleanedSim = simNumber.value.trim().replace(/\D/g, "").slice(0, 19);
     const cleanedPrimary = cleanPhone(primaryMobileRaw);
     const cleanedSecondary = cleanPhone(secondaryMobileRaw);
     const cleanedAadhaar = cleanAadhaar(aadhaarRaw);
@@ -995,7 +983,6 @@ window.updateFarmer = async function () {
     /* ===== PUMP ↔ SERVICE HP VALIDATION ===== */
 
 const motorCount = parseInt(document.getElementById("motorCount")?.value || 0);
-const serviceCount = parseInt(document.getElementById("serviceCount")?.value || 0);
 
 for (let i = 1; i <= motorCount; i++) {
 

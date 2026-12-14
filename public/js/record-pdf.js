@@ -132,7 +132,7 @@ export async function recordPdf(o) {
   }
 
   // Sections: green title bar + a 4-column key/value table (full rows span).
-  const K = W * 0.19, V = W * 0.31, PAD = 1.8, LH = 3.6;
+  const PAD = 1.8, LH = 3.6;
   const ensure = (h) => { if (y + h > BOTTOM) { doc.addPage(); y = 14; return true; } return false; };
   const cell = (x, yy, w, h, text, head) => {
     if (head) { doc.setFillColor(249, 250, 251); doc.rect(x, yy, w, h, "F"); }

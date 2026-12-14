@@ -257,7 +257,6 @@ let sims = [];
 let simCounts = { available: 0, assigned: 0, total: 0 };
 let simShown = [];
 let simActive = -1;
-const groupIccid = (n) => String(n).replace(/(\d{4})(?=\d)/g, "$1 ");
 
 async function loadSims() {
   try {

@@ -12,7 +12,6 @@ function fakeFirestore() {
   const DOC_ID = { docId: true };
   let queries = 0;
   const TS = () => { const ms = Date.now(); return { toMillis: () => ms }; };
-  const resolve = (data) => JSON.parse(JSON.stringify(data, (k, v) => (v && v.__ts ? undefined : v)), (k, v) => v);
   const withTs = (data) => Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v && v.__ts ? TS() : v]));
   const pathGet = (o, p) => p.split(".").reduce((x, k) => (x == null ? x : x[k]), o);
   const snapOf = (col, id) => {

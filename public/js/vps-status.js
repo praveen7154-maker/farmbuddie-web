@@ -1,3 +1,4 @@
+/* global initTablePagination */   // /js/table-pagination.js, a plain <script> on the same page
 import { auth } from "/js/firebase-init.js";
 import { onAuthStateChanged, signOut }
   from "https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js";
@@ -5,7 +6,6 @@ import { API_BASE_URL } from "/js/config.js";
 import { fmtDateTime, fmtTime } from "/js/time-format.js";
 
 const POLL_INTERVAL_MS = 20000;
-let pollTimer = null;
 
 onAuthStateChanged(auth, (user) => {
   if (!user) {
@@ -14,7 +14,7 @@ onAuthStateChanged(auth, (user) => {
   }
 
   refreshStatus();
-  pollTimer = setInterval(refreshStatus, POLL_INTERVAL_MS);
+  setInterval(refreshStatus, POLL_INTERVAL_MS);
 });
 
 document.getElementById("logoutBtn")?.addEventListener("click", () => {

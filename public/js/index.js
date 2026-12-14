@@ -1,3 +1,4 @@
+/* global initTablePagination */   // /js/table-pagination.js, a plain <script> on the same page
 import { auth, db } from "/js/firebase-init.js";
 import {
   collection,

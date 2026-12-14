@@ -143,7 +143,7 @@ test("productLabels reads the image's device label", () => {
 });
 
 test("an image labelled for another device, or not labelled, is refused", async () => {
-  await withServer(async ({ base, store }) => {
+  await withServer(async ({ base }) => {
     const upload = (data, product) => fetch(`${base}/firmware`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream", "X-Firmware-Version": "1.0.4", ...(product ? { "X-Firmware-Product": product } : {}) },

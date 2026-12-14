@@ -1,5 +1,5 @@
 import { auth, db } from "/js/firebase-init.js";
-import { renderValveConfigSection, readValveConfig, fillValveConfig } from "/js/valve-config.js";
+import { renderValveConfigSection, readValveConfig } from "/js/valve-config.js";
 import { createNodeMapping } from "/js/node-mapping.js";
 
 // Valve Configuration + Additional Features fields (IRRIGO and IRRIGO_PLUS alike)
@@ -84,11 +84,6 @@ window.handleNetworkType = function () {
 
 /* ================= ELEMENTS ================= */
 const title = document.getElementById("title");
-const farmerName = document.getElementById("farmerName");
-const primaryMobile = document.getElementById("primaryMobile");
-const secondaryMobile = document.getElementById("secondaryMobile");
-const aadhaarNumber = document.getElementById("aadhaarNumber");
-const emailId = document.getElementById("emailId");
 const leadSourceType = document.getElementById("leadSourceType");
 const distributorSelect = document.getElementById("distributorSelect");
 const address = document.getElementById("address");
@@ -96,19 +91,13 @@ const address = document.getElementById("address");
 const farmLocation = document.getElementById("farmLocation");
 const farmLatitude = document.getElementById("farmLatitude");
 const farmLongitude = document.getElementById("farmLongitude");
-const farmerPhotoInput = document.getElementById("farmerPhoto");
 
 const appUser2Name = document.getElementById("appUser2Name");
 const appUser2Mobile = document.getElementById("appUser2Mobile");
 const appUser3Name = document.getElementById("appUser3Name");
 const appUser3Mobile = document.getElementById("appUser3Mobile");
 
-const networktype = document.getElementById("networkType");
 const simType = document.getElementById("simType");
-const simNumberInput = document.getElementById("simNumber");
-const simMsisdnInput = document.getElementById("simMsisdn");
-const simImsiInput = document.getElementById("simImsi");
-const simImeiInput = document.getElementById("simImei");
 const billingCycle = document.getElementById("billingCycle");
 const activationDate = document.getElementById("activationDate");
 
@@ -571,7 +560,6 @@ window.saveFarmer = async function () {
 
         /* ===== PUMP ↔ SERVICE HP VALIDATION ===== */
 
-              const serviceCount = parseInt(document.getElementById("serviceCount")?.value || 0);
 
               for (let i = 1; i <= parseInt(motorCount); i++) {
 

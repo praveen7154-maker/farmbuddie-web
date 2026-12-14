@@ -1,5 +1,5 @@
 import { auth, db } from "/js/firebase-init.js";
-import { renderValveConfigSection, readValveConfig, fillValveConfig } from "/js/valve-config.js";
+import { renderValveConfigSection, readValveConfig } from "/js/valve-config.js";
 import { createNodeMapping } from "/js/node-mapping.js";
 
 // Valve Configuration + Additional Features fields (IRRIGO and IRRIGO_PLUS alike)
@@ -15,10 +15,8 @@ import {
   query,
   where,
   doc,
-  getDoc,
   addDoc,
   updateDoc,
-  setDoc,
   serverTimestamp,
   runTransaction
 } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-firestore.js";
@@ -600,9 +598,6 @@ window.saveFarmer = async function () {
       return value.replace(/\D/g, "").slice(0, 10);
     }
 
-    function cleanAadhaar(value) {
-      return value.replace(/\D/g, "").slice(0, 12);
-    }
 
     function isValidIndianMobile(number) {
       return /^[6-9]\d{9}$/.test(number);
@@ -622,9 +617,6 @@ window.saveFarmer = async function () {
 
    /* ================= DOM REFERENCES ================= */
       const farmerName = document.getElementById("farmerName");
-      const primaryMobile = document.getElementById("primaryMobile");
-      const secondaryMobile = document.getElementById("secondaryMobile");
-      const aadhaarNumber = document.getElementById("aadhaarNumber");
 
       const farmLocation = document.getElementById("farmLocation");
       const farmLatitude = document.getElementById("farmLatitude");
@@ -636,9 +628,6 @@ window.saveFarmer = async function () {
       const appUser3Mobile = document.getElementById("appUser3Mobile");
 
       const networktype = document.getElementById("networkType");
-      const simNumber = document.getElementById("simNumber");
-      const simMsisdn = document.getElementById("simMsisdn");
-      const simImei = document.getElementById("simImei");
       const simType = document.getElementById("simType");
       const billingCycle = document.getElementById("billingCycle");
       const activationDate = document.getElementById("activationDate");
@@ -753,7 +742,6 @@ window.saveFarmer = async function () {
 
         /* ===== PUMP ↔ SERVICE HP VALIDATION ===== */
 
-      const serviceCount = parseInt(document.getElementById("serviceCount")?.value || 0);
 
       for (let i = 1; i <= parseInt(motorCount); i++) {
 
