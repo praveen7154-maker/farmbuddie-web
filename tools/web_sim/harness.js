@@ -2,6 +2,7 @@
 // bridge/provisioning server modules on in-memory stores, and the endpoints
 // the fake Firebase modules talk to. See run.js.
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import http from "node:http";
 import { createRequire } from "node:module";
@@ -64,7 +65,7 @@ export async function startHarness({ port = 0 } = {}) {
   const af = await import(gen("src/bridge/announcementsFirebase.js", { "../firebaseAdmin.js": ADMIN_FB, "./firestoreMirror.js": noMirror }));
   const df = await import(gen("src/bridge/distributorsFirebase.js", { "../firebaseAdmin.js": ADMIN_FB }));
 
-  const log = { published: [], commands: [], pushes: [], serverErrors: [] };
+  const log = { published: [], commands: [], pushes: [], serverErrors: [], backup: [] };
 
   // ---------------- server modules ----------------
   const prodStore = stores.productionUserStore();
@@ -133,6 +134,33 @@ export async function startHarness({ port = 0 } = {}) {
   }
   const pricing = createPricingModule({ store: pricingStore, findDistributor });
 
+  // Server backup: the real module, with a stand-in pg_dump and a small
+  // Firestore tree (the sim's in-memory Firestore has no listCollections).
+  const { createBackupModule } = await import(server("src/bridge/backup.js"));
+  const bkDir = fs.mkdtempSync(path.join(os.tmpdir(), "websim-backup-"));
+  const fakeDump = path.join(bkDir, "pg_dump");
+  fs.writeFileSync(fakeDump, `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "pg_dump (PostgreSQL) 17.2"; exit 0; fi
+while [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; head -c 2000000 /dev/urandom > "$1"; sleep 1; fi; shift; done`, { mode: 0o755 });
+  const bkCol = (id, docs) => {
+    const ids = Object.keys(docs).sort();
+    const q = (from, n = 1e9) => ({
+      limit: (m) => q(from, m), startAfter: (d) => q(ids.indexOf(d.id) + 1, n),
+      get: async () => ({ docs: ids.slice(from, from + n).map((d) => ({ id: d, data: () => docs[d],
+        ref: { path: `${id}/${d}`, listCollections: async () => [] } })) })
+    });
+    return { id, orderBy: () => q(0) };
+  };
+  const backup = createBackupModule({
+    pgUrl: "postgres://sim:sim@localhost:5432/sim", pgDump: fakeDump, tmpDir: bkDir, adminEmailsSet: true,
+    pool: { query: async (sql) => sql.includes("server_version_num") ? { rows: [{ server_version_num: "170002" }] }
+      : { rows: [{ t: "device_events", n: 5400 }, { t: "ota_firmware", n: 12 }] } },
+    firestore: { listCollections: async () => [
+      bkCol("farmers", Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`F${i}`, { name: `Farmer ${i}` }]))),
+      bkCol("controllers", { C1: { uniqueId: "FBIRG0001" } })] },
+    log: { log: (m) => log.backup.push(m), error: (m) => log.backup.push(m) }
+  });
+
   // ---------------- the bridge (server.js, minus MQTT/Postgres) ----------------
   const bridge = express();
   bridge.use(express.json({ limit: "8mb" }));
@@ -167,6 +195,7 @@ export async function startHarness({ port = 0 } = {}) {
   bridge.use("/pricing", pricing.router);
   bridge.use("/ota", ota.adminRouter);
   bridge.use("/event-log", requireAdmin, eventLog.adminRouter);
+  bridge.use("/backup", requireAdmin, backup.router);
   bridge.use("/broadcast", broadcast.adminRouter);
   bridge.get("/fleet/status", async (req, res) => {
     if (!isAdmin(req.decodedToken)) return res.status(403).json({ error: "Admin identity required" });

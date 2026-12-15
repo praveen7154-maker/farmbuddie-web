@@ -153,6 +153,35 @@
   <div class="fb-pagination-controls" id="fbPagination"></div>
 </div>
 
+<div class="section-title">💾 Server Backup</div>
+<div class="fb-table-card vps-backup">
+  <div class="vps-backup-row">
+    <div class="vps-backup-text">
+      <strong>Back up server data to this computer</strong>
+      <div class="vps-detail">Database (device history, OTA files, reports) and all Firestore records, in one
+        <code>.tar.gz</code> file saved straight into your backup folder.</div>
+      <div class="vps-detail" id="backupFolder">Folder: not chosen yet</div>
+      <div class="vps-detail" id="backupLast"></div>
+    </div>
+    <div class="vps-backup-actions">
+      <button id="backupFolderBtn" class="vps-btn-ghost" type="button">📁 Choose folder</button>
+      <button id="backupBtn" class="fb-btn-primary" type="button">💾 Back up server data</button>
+    </div>
+  </div>
+  <div class="vps-backup-progress" id="backupProgress" hidden>
+    <ol class="vps-backup-steps" id="backupSteps">
+      <li data-step="Database">Database</li>
+      <li data-step="Firestore">Firestore</li>
+      <li data-step="Packing">Packing</li>
+      <li data-step="Saving">Saving to folder</li>
+    </ol>
+    <div class="vps-backup-bar"><span id="backupBar"></span></div>
+    <div class="vps-detail" id="backupStatus"></div>
+  </div>
+  <div class="vps-detail vps-backup-note">Not included: the VPS <code>.env</code> / docker-compose files and TBMQ's own data -
+    keep a copy of those from the VPS now and then.</div>
+</div>
+
 <div class="vps-status-note">
   Auto-refreshes every 20 seconds while this page is open. This checks whether each
   service is actually reachable right now — not just whether its container is running.

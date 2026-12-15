@@ -38,6 +38,8 @@ import { createProductionModule, PROD_TOKEN_PREFIX } from "./production.js";
 import { pgProductionStore } from "./productionStore.js";
 import { firestoreControllers, firestoreNodes, firebaseTeamAuth } from "./productionFirebase.js";
 import { createPricingModule } from "./pricing.js";
+import { createBackupModule } from "./backup.js";
+import { pool as bridgePool } from "./postgres.js";
 import { pgPricingStore } from "./pricingStore.js";
 import { createAdminGateModule } from "./adminGate.js";
 import { pgAdminGateStore } from "./adminGateStore.js";
@@ -173,6 +175,11 @@ app.use("/ota", ota.adminRouter);
 // request over its command topic - see eventLog.js.
 export const eventLog = createEventLogModule({ publishCommand });
 app.use("/event-log", requireAdmin, eventLog.adminRouter);
+
+// Server backup from the admin panel's VPS page - see backup.js.
+const backup = createBackupModule({ pgUrl: config.bridgePgConnectionString(), pool: bridgePool, firestore: db,
+  adminEmailsSet: config.adminEmails.length > 0 });
+app.use("/backup", requireAdmin, backup.router);
 
 // Message Broadcast (admin panel > Message Broadcast) and each phone's
 // "Farm Buddie Official" feed in the Irrigo app - see announcements.js.

@@ -12,7 +12,7 @@ function makeUser(u) {
     ...u,
     displayName: u.displayName || null,
     phoneNumber: null,
-    getIdToken: async () => "fake." + b64({ uid: u.uid, email: u.email || undefined, ...(u.claims || {}) }),
+    getIdToken: async () => "fake." + b64({ uid: u.uid, email: u.email || undefined, firebase: { sign_in_provider: "password" }, ...(u.claims || {}) }),
     getIdTokenResult: async () => ({ claims: { ...(u.claims || {}) }, token: "fake." + b64(u) })
   };
 }

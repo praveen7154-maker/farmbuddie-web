@@ -61,3 +61,35 @@
 #connectedCards + .fb-table-card {
   margin-top: 4px;
 }
+
+/* Server backup card */
+.vps-backup { padding: 18px 20px; }
+.vps-backup-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.vps-backup-text { flex: 1 1 280px; min-width: 0; }
+.vps-backup-text strong { color: var(--fbx-text); font-size: 15px; }
+.vps-backup-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.vps-btn-ghost {
+  padding: 10px 16px; border-radius: 10px; cursor: pointer; font: inherit; font-size: 14px;
+  background: var(--fbx-surface); color: var(--fbx-text); border: 1px solid var(--fbx-line-strong);
+}
+.vps-btn-ghost:hover { border-color: var(--fbx-accent); }
+.vps-btn-ghost:disabled, .vps-backup .fb-btn-primary:disabled { opacity: 0.6; cursor: default; }
+.vps-backup-progress { margin-top: 16px; }
+.vps-backup-steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 0 0 10px; flex-wrap: wrap; }
+.vps-backup-steps li {
+  font-size: 12.5px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--fbx-line); color: var(--fbx-faint);
+}
+.vps-backup-steps li.active { border-color: var(--fbx-accent); color: var(--fbx-accent); background: var(--fbx-accent-soft); }
+.vps-backup-steps li.done { color: var(--fbx-accent); }
+.vps-backup-steps li.done::before { content: "✓ "; }
+.vps-backup-bar { height: 8px; border-radius: 999px; background: var(--fbx-line); overflow: hidden; }
+.vps-backup-bar span { display: block; height: 100%; width: 0; background: var(--fbx-accent); transition: width 0.4s var(--fbx-ease); }
+.vps-backup-progress.failed .vps-backup-bar span { background: var(--fbx-danger); }
+.vps-backup-progress.failed #backupStatus { color: var(--fbx-danger); }
+.vps-backup-note { margin-top: 14px; }
+.vps-backup code { font-size: 12px; }
+@media (max-width: 600px) {
+  .vps-backup-actions { width: 100%; }
+  .vps-backup-actions button { flex: 1 1 auto; }
+}
