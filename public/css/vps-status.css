@@ -93,3 +93,5 @@
   .vps-backup-actions { width: 100%; }
   .vps-backup-actions button { flex: 1 1 auto; }
 }
+#backupStatus { white-space: pre-line; }
+#backupWeekly.warn, .vps-backup-progress.warn #backupStatus { color: #b45309; }

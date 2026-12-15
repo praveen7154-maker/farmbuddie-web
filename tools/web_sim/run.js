@@ -723,26 +723,44 @@ await run("14. Other menus - VPS status, pricing, home search, theme, sign out",
   check("VPS status shows the services", /Reachable|Connected/.test(await page.evaluate(() => document.body.innerText)));
   // Server backup into a chosen folder: the folder picker is stood in for by
   // an in-memory directory (a headless browser can't show the real dialog).
+  check("the page shows the weekly full backup on the server", /farmbuddie-backup-2026-12-12\.tar\.gz \(2\.9 MB\) - ok \+ checked/.test(await page.textContent("#backupWeekly")), await page.textContent("#backupWeekly"));
   await page.evaluate(() => {
     window.__saved = {};
+    window.__writes = 0;
     const dir = { name: "FarmBuddieBackups", kind: "directory",
       queryPermission: async () => "granted", requestPermission: async () => "granted",
-      getFileHandle: async (name) => ({ createWritable: async () => {
-        const parts = [];
-        return new WritableStream({ write(c) { parts.push(c); }, close() { window.__saved[name] = parts.reduce((a, c) => a + c.byteLength, 0); } });
-      } }),
+      getFileHandle: async (name, opts) => {
+        if (!(name in window.__saved) && !opts?.create) throw new DOMException("not found", "NotFoundError");
+        return {
+          getFile: async () => ({ size: window.__saved[name] || 0 }),
+          createWritable: async () => {
+            window.__writes++;
+            const parts = [];
+            return new WritableStream({ write(c) { parts.push(c); }, close() { window.__saved[name] = parts.reduce((a, c) => a + c.byteLength, 0); } });
+          }
+        };
+      },
       removeEntry: async () => {} };
-    window.showDirectoryPicker = async () => { window.__picks = (window.__picks || 0) + 1; return dir; };
+    window.showDirectoryPicker = async () => dir;
   });
-  await page.click("#backupBtn");
-  await page.waitForFunction(() => /Saved|❌/.test(document.getElementById("backupStatus").textContent), null, { timeout: 30000 }).catch(() => {});
-  const bkText = (await page.textContent("#backupStatus")).trim();
+  const backupOnce = async () => {
+    await page.click("#backupBtn");
+    await page.waitForFunction(() => /Saved in|❌/.test(document.getElementById("backupStatus").textContent), null, { timeout: 30000 }).catch(() => {});
+    await page.waitForFunction(() => !document.getElementById("backupBtn").disabled, null, { timeout: 5000 }).catch(() => {});
+    return (await page.textContent("#backupStatus")).trim();
+  };
+  const bkText = await backupOnce();
   const saved = await page.evaluate(() => window.__saved);
-  const savedName = Object.keys(saved)[0] || "";
-  check("Back up server data saves the file into the chosen folder", /^farmbuddie-backup-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/.test(savedName) && saved[savedName] > 2000000, bkText);
-  check("the backup summary shows rows and Firestore records", /5412 database rows in 2 tables, 41 Firestore records/.test(bkText), bkText);
-  check("the last backup is remembered on the page", /Last backup: farmbuddie-backup-/.test(await page.textContent("#backupLast")));
-  check("the server logged who made and downloaded it", h.log.backup.some((l) => /ready for admin/.test(l)) && h.log.backup.some((l) => /downloaded by/.test(l)), h.log.backup.join(" | "));
+  const dataName = Object.keys(saved).find((n) => n.startsWith("farmbuddie-data-")) || "";
+  check("one click saves today's data file into the chosen folder", /^farmbuddie-data-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/.test(dataName) && saved[dataName] > 2000000, bkText);
+  check("the same click saves the weekly full backup, whole", saved["farmbuddie-backup-2026-12-12.tar.gz"] === 3000000, JSON.stringify(saved));
+  check("only the weekly backup itself is offered (no other file in that folder)", Object.keys(saved).length === 2, Object.keys(saved).join(", "));
+  check("the summary shows rows and Firestore records", /5412 database rows, 41 Firestore records/.test(bkText), bkText);
+  check("the last backup is remembered on the page", /Last backup: farmbuddie-data-.* \+ farmbuddie-backup-2026-12-12/.test(await page.textContent("#backupLast")));
+  const writes1 = await page.evaluate(() => window.__writes);
+  const bkText2 = await backupOnce();
+  check("a second click doesn't download the weekly file again", /already in the folder/.test(bkText2) && (await page.evaluate(() => window.__writes)) === writes1 + 1, bkText2);
+  check("the server logged who made and downloaded both", h.log.backup.some((l) => /ready for admin/.test(l)) && h.log.backup.some((l) => /weekly farmbuddie-backup-2026-12-12\.tar\.gz downloaded by/.test(l)), h.log.backup.join(" | "));
   await go("/admin/pricing.html");
   await page.waitForTimeout(1500);
   check("Module Pricing page loads", !(await page.evaluate(() => document.body.innerText)).includes("Cannot read"));

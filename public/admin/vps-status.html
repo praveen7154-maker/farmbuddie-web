@@ -158,9 +158,11 @@
   <div class="vps-backup-row">
     <div class="vps-backup-text">
       <strong>Back up server data to this computer</strong>
-      <div class="vps-detail">Database (device history, OTA files, reports) and all Firestore records, in one
-        <code>.tar.gz</code> file saved straight into your backup folder.</div>
+      <div class="vps-detail">One click saves two files into your backup folder: today's data
+        (<code>farmbuddie-data-…</code>: database + all farmer / controller records) and the newest weekly
+        full-server backup (<code>farmbuddie-backup-…</code>: everything needed to rebuild the server).</div>
       <div class="vps-detail" id="backupFolder">Folder: not chosen yet</div>
+      <div class="vps-detail" id="backupWeekly"></div>
       <div class="vps-detail" id="backupLast"></div>
     </div>
     <div class="vps-backup-actions">
@@ -174,12 +176,12 @@
       <li data-step="Firestore">Firestore</li>
       <li data-step="Packing">Packing</li>
       <li data-step="Saving">Saving to folder</li>
+      <li data-step="Weekly">Weekly full backup</li>
     </ol>
     <div class="vps-backup-bar"><span id="backupBar"></span></div>
     <div class="vps-detail" id="backupStatus"></div>
   </div>
-  <div class="vps-detail vps-backup-note">Not included: the VPS <code>.env</code> / docker-compose files and TBMQ's own data -
-    keep a copy of those from the VPS now and then.</div>
+  <div class="vps-detail vps-backup-note">The files hold the server's passwords and keys - keep the folder private.</div>
 </div>
 
 <div class="vps-status-note">

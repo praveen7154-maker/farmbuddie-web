@@ -135,24 +135,31 @@ async function refreshStatus() {
 // from anywhere in this file.
 function esc(v) { return String(v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])); }
 
+
 // ---------------------------------------------------------------------------
-// Server backup: the bridge builds one .tar.gz (pg_dump + Firestore export),
-// and the browser saves it straight into a folder picked once (Chrome/Edge
-// File System Access API; the folder is remembered in IndexedDB). Browsers
-// without it get an ordinary download.
+// Server backup, one click, two files into a folder picked once (Chrome/Edge
+// File System Access API; the folder is remembered in IndexedDB; other
+// browsers get ordinary downloads):
+//   farmbuddie-data-YYYY-MM-DD-HHMM.tar.gz  made now by the bridge: database +
+//                                            every Firestore record
+//   farmbuddie-backup-YYYY-MM-DD.tar.gz      the newest weekly full-server backup
+//                                            (Saturday script: both databases,
+//                                            Firestore, .env, keys, certificates,
+//                                            nginx) - skipped if already in the folder
 // ---------------------------------------------------------------------------
 const bk = {
   btn: document.getElementById("backupBtn"),
   folderBtn: document.getElementById("backupFolderBtn"),
   folder: document.getElementById("backupFolder"),
   last: document.getElementById("backupLast"),
+  weekly: document.getElementById("backupWeekly"),
   progress: document.getElementById("backupProgress"),
   steps: document.getElementById("backupSteps"),
   bar: document.getElementById("backupBar"),
   status: document.getElementById("backupStatus")
 };
 const canPickFolder = typeof window.showDirectoryPicker === "function";
-const STEP_ORDER = ["Database", "Firestore", "Packing", "Saving"];
+const STEP_ORDER = ["Database", "Firestore", "Packing", "Saving", "Weekly"];
 let backupDir = null;
 let backupBusy = false;
 
@@ -193,8 +200,16 @@ function showFolder() {
 function showLast() {
   try {
     const l = JSON.parse(localStorage.getItem("fbLastBackup") || "null");
-    bk.last.textContent = l ? `Last backup: ${l.name} (${fmtBytes(l.size)}) on ${fmtDateTime(l.at)}` : "";
+    bk.last.textContent = l ? `Last backup: ${[l.name, l.weekly].filter(Boolean).join(" + ")} on ${fmtDateTime(l.at)}` : "";
   } catch { bk.last.textContent = ""; }
+}
+
+function showWeekly(w) {
+  if (!w) { bk.weekly.textContent = ""; return; }
+  bk.weekly.classList.toggle("warn", !w.available || !w.checked);
+  bk.weekly.textContent = w.available
+    ? `Weekly full backup on the server: ${w.name} (${fmtBytes(w.size)}) - ${w.checked ? "ok + checked" : (w.status || "not checked")}`
+    : `Weekly full backup: ${w.reason}`;
 }
 
 async function pickFolder() {
@@ -231,14 +246,46 @@ function setStep(step, pct, text, failed = false) {
 
 async function bridge(path, init = {}) {
   const token = await auth.currentUser.getIdToken();
-  const res = await fetch(`${BRIDGE_BASE_URL}/backup${path}`, {
+  return fetch(`${BRIDGE_BASE_URL}/backup${path}`, {
     ...init, headers: { ...(init.headers || {}), Authorization: `Bearer ${token}` }
   });
-  return res;
 }
 
 async function readJson(res) {
   try { return await res.json(); } catch { return {}; }
+}
+
+// Streams a download into the folder (or Downloads); onBytes(got) as it goes.
+async function saveFile(res, name, size, dir, onBytes) {
+  let got = 0;
+  const stream = res.body.pipeThrough(new TransformStream({
+    transform(chunk, ctl) { got += chunk.byteLength; onBytes(got); ctl.enqueue(chunk); }
+  }));
+  if (dir) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable();
+    try {
+      await stream.pipeTo(w);
+    } catch (e) {
+      try { await dir.removeEntry(name); } catch { /* keep going to the error */ }
+      throw e;
+    }
+  } else {
+    const blob = await new Response(stream).blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  if (got !== size) throw new Error(`Only ${fmtBytes(got)} of ${fmtBytes(size)} of ${name} arrived - try again`);
+}
+
+async function alreadyInFolder(dir, name, size) {
+  if (!dir) return false;
+  try { return (await (await dir.getFileHandle(name)).getFile()).size === size; } catch { return false; }
 }
 
 async function runBackup() {
@@ -254,14 +301,16 @@ async function runBackup() {
   bk.btn.disabled = bk.folderBtn.disabled = true;
   bk.btn.textContent = "⏳ Backing up…";
   setStep("Database", 3, "Starting…");
+  const where = dir ? dir.name : "Downloads";
   try {
+    // 1. today's data, made now
     let res = await bridge("", { method: "POST" });
     let body = await readJson(res);
     if (res.status !== 202 && !(res.status === 409 && body.job)) throw new Error(body.error || `Server answered ${res.status}`);
     let job = body.job;
     const t0 = Date.now();
     while (job.state === "working") {
-      const base = { Starting: 3, Database: 10, Firestore: 45, Packing: 75 }[job.step] ?? 5;
+      const base = { Starting: 3, Database: 8, Firestore: 30, Packing: 50 }[job.step] ?? 5;
       const secs = Math.round((Date.now() - t0) / 1000);
       setStep(job.step === "Starting" ? "Database" : job.step, base,
         `${job.step === "Starting" ? "Starting" : job.step}${job.detail ? ` - ${job.detail}` : ""} (${secs} s)`);
@@ -273,46 +322,39 @@ async function runBackup() {
     }
     if (job.state !== "ready") throw new Error(job.error || "The backup failed on the server");
 
-    setStep("Saving", 80, `Saving ${job.name} (${fmtBytes(job.size)})…`);
+    setStep("Saving", 55, `Saving ${job.name} (${fmtBytes(job.size)})…`);
     res = await bridge(`/${job.id}/file`);
     if (!res.ok) throw new Error((await readJson(res)).error || `Download failed (${res.status})`);
-    let got = 0;
-    const counter = new TransformStream({
-      transform(chunk, ctl) {
-        got += chunk.byteLength;
-        setStep("Saving", 80 + (20 * got) / (job.size || 1), `Saving ${job.name} - ${fmtBytes(got)} of ${fmtBytes(job.size)}`);
-        ctl.enqueue(chunk);
-      }
-    });
-    const stream = res.body.pipeThrough(counter);
-    let where;
-    if (dir) {
-      const fh = await dir.getFileHandle(job.name, { create: true });
-      const w = await fh.createWritable();
-      try {
-        await stream.pipeTo(w);
-      } catch (e) {
-        try { await dir.removeEntry(job.name); } catch { /* keep going to the error */ }
-        throw e;
-      }
-      where = `${dir.name}\\${job.name}`;
-    } else {
-      const blob = await new Response(stream).blob();
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = job.name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      where = `Downloads\\${job.name}`;
-    }
-    if (got !== job.size) throw new Error(`Only ${fmtBytes(got)} of ${fmtBytes(job.size)} arrived - try again`);
-
+    await saveFile(res, job.name, job.size, dir, (got) =>
+      setStep("Saving", 55 + (20 * got) / (job.size || 1), `Saving ${job.name} - ${fmtBytes(got)} of ${fmtBytes(job.size)}`));
     const s = job.summary || {};
-    setStep("Done", 100, `✅ Saved ${where} (${fmtBytes(job.size)}): ${s.rows ?? "?"} database rows in ${s.tables ?? "?"} tables, `
-      + `${s.firestoreDocs ?? "?"} Firestore records.`);
-    try { localStorage.setItem("fbLastBackup", JSON.stringify({ name: job.name, size: job.size, at: Date.now() })); } catch { /* ignore */ }
+    const lines = [`✅ ${job.name} (${fmtBytes(job.size)}): ${s.rows ?? "?"} database rows, ${s.firestoreDocs ?? "?"} Firestore records`];
+
+    // 2. the newest weekly full-server backup
+    setStep("Weekly", 76, "Checking the weekly full backup…");
+    const w = (await readJson(await bridge("/weekly"))).weekly;
+    showWeekly(w);
+    let weeklyName = null;
+    let warn = false;
+    if (!w?.available) {
+      lines.push(`⚠️ Weekly full backup not saved: ${w?.reason || "the server didn't answer"}`);
+      warn = true;
+    } else if (await alreadyInFolder(dir, w.name, w.size)) {
+      lines.push(`✅ ${w.name} (weekly full backup) - already in the folder`);
+      weeklyName = w.name;
+    } else {
+      res = await bridge("/weekly/file");
+      if (!res.ok) throw new Error((await readJson(res)).error || `Weekly backup download failed (${res.status})`);
+      await saveFile(res, w.name, w.size, dir, (got) =>
+        setStep("Weekly", 76 + (24 * got) / (w.size || 1), `Saving ${w.name} - ${fmtBytes(got)} of ${fmtBytes(w.size)}`));
+      lines.push(`✅ ${w.name} (weekly full backup, ${fmtBytes(w.size)})`);
+      weeklyName = w.name;
+    }
+    if (w?.available && !w.checked) { lines.push(`⚠️ The weekly backup's own check didn't pass: ${w.status || "no status"}`); warn = true; }
+
+    setStep("Done", 100, `Saved in ${where}:\n${lines.join("\n")}`);
+    bk.progress.classList.toggle("warn", warn);
+    try { localStorage.setItem("fbLastBackup", JSON.stringify({ name: job.name, weekly: weeklyName, at: Date.now() })); } catch { /* ignore */ }
     showLast();
   } catch (e) {
     setStep("", null, `❌ ${e.message || e}`, true);
@@ -333,4 +375,7 @@ if (bk.btn) {
   if (canPickFolder) {
     idb("readonly", (s) => s.get("dir")).then((d) => { if (d) { backupDir = d; showFolder(); } }).catch(() => {});
   }
+  onAuthStateChanged(auth, (user) => {
+    if (user) bridge("/weekly").then(readJson).then((b) => showWeekly(b.weekly)).catch(() => {});
+  });
 }

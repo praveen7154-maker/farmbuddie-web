@@ -151,8 +151,14 @@ while [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; head -c 2000000 /dev/
     });
     return { id, orderBy: () => q(0) };
   };
+  // The weekly full-server backup the Saturday script leaves for the panel.
+  const weeklyDir = path.join(bkDir, "panel");
+  fs.mkdirSync(weeklyDir);
+  fs.writeFileSync(path.join(weeklyDir, "farmbuddie-backup-2026-12-12.tar.gz"), Buffer.alloc(3000000, 7));
+  fs.writeFileSync(path.join(weeklyDir, "farmbuddie-backup-2026-12-05.tar.gz.part"), "x");
+  fs.writeFileSync(path.join(weeklyDir, "status.txt"), "2026-12-12 21:30 backup ok + checked: /root/backups/farmbuddie-backup-2026-12-12.tar.gz (firestore: 41 documents)\n");
   const backup = createBackupModule({
-    pgUrl: "postgres://sim:sim@localhost:5432/sim", pgDump: fakeDump, tmpDir: bkDir, adminEmailsSet: true,
+    pgUrl: "postgres://sim:sim@localhost:5432/sim", pgDump: fakeDump, tmpDir: bkDir, adminEmailsSet: true, weeklyDir,
     pool: { query: async (sql) => sql.includes("server_version_num") ? { rows: [{ server_version_num: "170002" }] }
       : { rows: [{ t: "device_events", n: 5400 }, { t: "ota_firmware", n: 12 }] } },
     firestore: { listCollections: async () => [

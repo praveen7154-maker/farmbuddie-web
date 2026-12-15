@@ -1,5 +1,10 @@
 // Check / unpack / restore a backup made by the admin panel's "Back up server
-// data" (src/bridge/backup.js).
+// data" (src/bridge/backup.js): farmbuddie-data-YYYY-MM-DD-HHMM.tar.gz.
+//
+// The weekly full backup (farmbuddie-backup-YYYY-MM-DD.tar.gz, scripts/
+// fb-backup.sh) is a normal tar: unpack it with tar -xzf; its
+// firestore-YYYY-MM-DD.ndjson.gz is checked / put back with this script too:
+//   node scripts/restoreBackup.js firestore-YYYY-MM-DD.ndjson.gz [--firestore --apply --confirm=RESTORE-FIRESTORE]
 //
 //   node scripts/restoreBackup.js <backup.tar.gz>
 //       checks it: every part present, SHA-256 matches the manifest, counts
@@ -82,6 +87,46 @@ async function sha256Of(f) {
   return h.digest("hex");
 }
 
+async function writeFirestore(ndjsonGz) {
+  const { db } = await import("../src/firebaseAdmin.js");
+  const { fromJson } = await import("../src/bridge/backup.js");
+  let batch = db.batch(), n = 0, total = 0;
+  const rl = readline.createInterface({ input: fs.createReadStream(ndjsonGz).pipe(zlib.createGunzip()) });
+  for await (const l of rl) {
+    if (!l.trim()) continue;
+    const { path: p, data } = JSON.parse(l);
+    batch.set(db.doc(p), fromJson(data, db));
+    if (++n === 400) { await batch.commit(); total += n; n = 0; batch = db.batch(); console.log(`  ${total} written`); }
+  }
+  if (n) { await batch.commit(); total += n; }
+  console.log(`Firestore: ${total} documents written.`);
+}
+
+// A bare Firestore export (from the weekly backup).
+if (file.endsWith(".ndjson.gz")) {
+  try {
+    let lines = 0;
+    const counts = {};
+    const rl = readline.createInterface({ input: fs.createReadStream(file).pipe(zlib.createGunzip()) });
+    for await (const l of rl) {
+      if (!l.trim()) continue;
+      const top = JSON.parse(l).path.split("/")[0];
+      counts[top] = (counts[top] || 0) + 1;
+      lines++;
+    }
+    console.log(`Firestore ${lines} documents: ${Object.entries(counts).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+    console.log("\nThe Firestore export is complete and readable.");
+    if (firestore) {
+      if (!apply || !confirmed) console.log(`\nDry run: would write ${lines} Firestore documents. Add --apply --confirm=RESTORE-FIRESTORE to do it.`);
+      else await writeFirestore(file);
+    }
+    process.exit(0);
+  } catch (err) {
+    console.error("ERROR: the Firestore export is damaged -", err.message);
+    process.exit(1);
+  }
+}
+
 const dir = extractDir || await fsp.mkdtemp(path.join(os.tmpdir(), "fbrestore-"));
 let ok = true;
 try {
@@ -113,18 +158,7 @@ try {
     if (!apply || !confirmed) {
       console.log(`\nDry run: would write ${lines} Firestore documents. Add --apply --confirm=RESTORE-FIRESTORE to do it.`);
     } else {
-      const { db } = await import("../src/firebaseAdmin.js");
-      const { fromJson } = await import("../src/bridge/backup.js");
-      let batch = db.batch(), n = 0, total = 0;
-      const rl2 = readline.createInterface({ input: fs.createReadStream(path.join(dir, m.firestore.file)).pipe(zlib.createGunzip()) });
-      for await (const l of rl2) {
-        if (!l.trim()) continue;
-        const { path: p, data } = JSON.parse(l);
-        batch.set(db.doc(p), fromJson(data, db));
-        if (++n === 400) { await batch.commit(); total += n; n = 0; batch = db.batch(); console.log(`  ${total} written`); }
-      }
-      if (n) { await batch.commit(); total += n; }
-      console.log(`Firestore: ${total} documents written.`);
+      await writeFirestore(path.join(dir, m.firestore.file));
     }
   }
   if (extractDir) console.log(`\nUnpacked into ${dir}`);

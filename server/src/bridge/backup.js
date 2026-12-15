@@ -1,6 +1,6 @@
 // Server backup from the admin panel (VPS & TBMQ page > "Back up server data").
 //
-// One file, farmbuddie-backup-YYYY-MM-DD-HHMM.tar.gz, holding:
+// One file of today's data, farmbuddie-data-YYYY-MM-DD-HHMM.tar.gz, holding:
 //   manifest.json          when, who, what's inside, row/document counts, SHA-256 of each part
 //   postgres.dump          the bridge's whole Postgres database (pg_dump custom format -
 //                          restore with pg_restore, see scripts/restoreBackup.js)
@@ -12,6 +12,12 @@
 // folder on the admin's computer. Built in the background into a temp folder
 // so no proxy times out while the database is dumped; one at a time; the file
 // is deleted 15 minutes after it's ready.
+//
+// The same click also saves the newest weekly full-server backup
+// (farmbuddie-backup-YYYY-MM-DD.tar.gz, made by scripts/fb-backup.sh every
+// Saturday: both databases, Firestore, .env, keys, certificates, nginx). The
+// script leaves a copy of it, and status.txt, in /root/backups/panel, mounted
+// read-only into the bridge at /backups (GET /backup/weekly, /weekly/file).
 //
 // Only a Firebase email login on ADMIN_EMAILS may run it (a distributor's or
 // production session never), and only while ADMIN_EMAILS is set at all.
@@ -28,6 +34,7 @@ import { pipeline } from "node:stream/promises";
 import { Timestamp, GeoPoint, DocumentReference, FieldPath } from "firebase-admin/firestore";
 
 const KEEP_MS = 15 * 60 * 1000;
+const WEEKLY_RE = /^farmbuddie-backup-\d{4}-\d{2}-\d{2}\.tar\.gz$/;
 const PAGE = 400;
 
 // ---------------- Firestore values <-> JSON ----------------
@@ -161,7 +168,7 @@ function run(cmd, args, env) {
 
 // ---------------- the module ----------------
 export function createBackupModule({ pgUrl, pool, firestore, pgDump = "pg_dump", tmpDir = os.tmpdir(), now = () => Date.now(),
-  adminEmailsSet = true, log = console } = {}) {
+  adminEmailsSet = true, weeklyDir = process.env.BACKUP_WEEKLY_DIR || "/backups", log = console } = {}) {
   const jobs = new Map();
   let running = null;
 
@@ -212,11 +219,11 @@ export function createBackupModule({ pgUrl, pool, firestore, pgDump = "pg_dump",
           bytes: (await fsp.stat(dumpFile)).size, sha256: await sha256Of(dumpFile), tables },
         firestore: { file: "firestore.ndjson.gz", documents: docs, collections,
           bytes: (await fsp.stat(fsFile)).size, sha256: await sha256Of(fsFile) },
-        notSaved: "VPS files outside the databases (server/.env, docker-compose.yml, TBMQ's own data) - keep a copy of those separately"
+        notSaved: "TBMQ's database and the VPS settings (.env, keys, certificates, nginx) - those are in the weekly farmbuddie-backup-YYYY-MM-DD.tar.gz"
       };
       const manFile = path.join(dir, "manifest.json");
       await fsp.writeFile(manFile, JSON.stringify(manifest, null, 2));
-      const name = `farmbuddie-backup-${stamp(job.startedAt)}.tar.gz`;
+      const name = `farmbuddie-data-${stamp(job.startedAt)}.tar.gz`;
       const out = path.join(dir, name);
       await writeTarGz([{ name: "manifest.json", path: manFile }, { name: "postgres.dump", path: dumpFile },
         { name: "firestore.ndjson.gz", path: fsFile }], out, job.startedAt);
@@ -260,8 +267,34 @@ export function createBackupModule({ pgUrl, pool, firestore, pgDump = "pg_dump",
     next();
   }
 
+  // The newest weekly full-server backup the script left for the panel.
+  async function weekly() {
+    let names;
+    try { names = await fsp.readdir(weeklyDir); }
+    catch { return { available: false, reason: "The weekly backup folder isn't connected to the bridge yet (see scripts/fb-backup.sh)" }; }
+    const name = names.filter((n) => WEEKLY_RE.test(n)).sort().pop();
+    if (!name) return { available: false, reason: "No weekly backup yet - it appears after the next Saturday 21:30 run" };
+    try {
+      const st = await fsp.stat(path.join(weeklyDir, name));
+      fs.accessSync(path.join(weeklyDir, name), fs.constants.R_OK);
+      const status = await fsp.readFile(path.join(weeklyDir, "status.txt"), "utf8").then((t) => t.trim().split("\n").pop().slice(0, 300)).catch(() => "");
+      return { available: true, name, size: st.size, modifiedAt: st.mtimeMs, status, checked: /backup ok \+ checked/.test(status) };
+    } catch {
+      return { available: false, reason: `The bridge can't read ${name} - run fb-backup.sh again (it sets the owner)` };
+    }
+  }
+
   const router = express.Router();
   router.use(gate);
+  router.get("/weekly", async (req, res) => res.json({ weekly: await weekly() }));
+  router.get("/weekly/file", async (req, res) => {
+    const w = await weekly();
+    if (!w.available) return res.status(404).json({ error: w.reason });
+    res.set({ "Content-Type": "application/gzip", "Content-Length": String(w.size),
+      "Content-Disposition": `attachment; filename="${w.name}"`, "Cache-Control": "no-store" });
+    log.log(`[backup] weekly ${w.name} downloaded by ${req.decodedToken.email}`);
+    fs.createReadStream(path.join(weeklyDir, w.name)).pipe(res);
+  });
   router.post("/", rateLimit({ windowMs: 60 * 60 * 1000, limit: 6, standardHeaders: true, legacyHeaders: false,
     message: { error: "Too many backups this hour - try again later" } }), (req, res) => {
     if (running) return res.status(409).json({ error: "A backup is already being made", job: view(running) });

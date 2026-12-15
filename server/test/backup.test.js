@@ -94,7 +94,7 @@ while [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; head -c 300000 /dev/u
     await new Promise((r) => setTimeout(r, 50));
   }
   assert.equal(job.state, "ready", job.error || "");
-  assert.match(job.name, /^farmbuddie-backup-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/);
+  assert.match(job.name, /^farmbuddie-data-\d{4}-\d{2}-\d{2}-\d{4}\.tar\.gz$/);
   assert.equal(job.summary.firestoreDocs, 953);
   assert.deepEqual(job.summary.collections, { farmers: 952, controllers: 1 });
 
@@ -126,4 +126,46 @@ test("only an ADMIN_EMAILS email login, and only while ADMIN_EMAILS is set", asy
   assert.equal(await run(off, { email: "a@b.c", firebase: {} }), 403);
   const on = createBackupModule({ pgUrl: "postgres://u:p@h/d", pool: {}, firestore: {}, adminEmailsSet: true, log: quiet });
   assert.equal(await run(on, { email: "dist@x.y", kind: "distributor" }), 403, "a distributor session has no firebase claim");
+});
+
+test("the weekly full backup: newest one only, a plain name only, a clear reason when missing", async () => {
+  const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), "bkweekly-"));
+  const quiet = { log() {}, error() {} };
+  const get = (mod, url) => new Promise((resolve) => {
+    const req = { method: "GET", url, path: url, headers: {}, ip: "1", app: { get: () => false },
+      decodedToken: { email: "admin@example.com", firebase: {} } };
+    const chunks = [];
+    const res = { statusCode: 200, headers: {}, status(c) { this.statusCode = c; return this; }, set(h) { Object.assign(this.headers, h); return this; },
+      setHeader(k, v) { this.headers[k] = v; }, getHeader(k) { return this.headers[k]; },
+      json(o) { resolve({ status: this.statusCode, body: o }); },
+      write(c) { chunks.push(Buffer.from(c)); return true; }, end(c) { if (c) chunks.push(Buffer.from(c)); resolve({ status: this.statusCode, headers: this.headers, buf: Buffer.concat(chunks) }); },
+      on() { return this; }, once() { return this; }, emit() { return true; }, removeListener() { return this; } };
+    mod.router.handle(req, res, () => resolve({ status: 404 }));
+  });
+
+  const none = createBackupModule({ pgUrl: "postgres://u:p@h/d", pool: {}, firestore: {}, weeklyDir: path.join(tmp, "missing"), log: quiet });
+  let r = await get(none, "/weekly");
+  assert.equal(r.body.weekly.available, false);
+  assert.match(r.body.weekly.reason, /isn't connected/);
+  assert.equal((await get(none, "/weekly/file")).status, 404);
+
+  const dir = path.join(tmp, "panel");
+  await fsp.mkdir(dir);
+  const mod = createBackupModule({ pgUrl: "postgres://u:p@h/d", pool: {}, firestore: {}, weeklyDir: dir, log: quiet });
+  assert.match((await get(mod, "/weekly")).body.weekly.reason, /next Saturday/);
+  await fsp.writeFile(path.join(dir, "farmbuddie-backup-2026-12-05.tar.gz"), "old");
+  await fsp.writeFile(path.join(dir, "farmbuddie-backup-2026-12-12.tar.gz"), "newest-weekly");
+  await fsp.writeFile(path.join(dir, "farmbuddie-backup-2026-12-19.tar.gz.tmp"), "half written");
+  await fsp.writeFile(path.join(dir, "status.txt"), "2026-12-12 21:30 backup ok + checked: /root/backups/farmbuddie-backup-2026-12-12.tar.gz\n");
+  r = await get(mod, "/weekly");
+  assert.deepEqual([r.body.weekly.name, r.body.weekly.size, r.body.weekly.checked], ["farmbuddie-backup-2026-12-12.tar.gz", 13, true]);
+  r = await get(mod, "/weekly/file");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers["Content-Length"], "13");
+  await new Promise((res2) => setTimeout(res2, 50));
+  await fsp.writeFile(path.join(dir, "status.txt"), "2026-12-12 21:30 BACKUP MADE BUT CHECK FAILED - firestore: EXPORT FAILED\n");
+  r = await get(mod, "/weekly");
+  assert.equal(r.body.weekly.checked, false);
+  assert.match(r.body.weekly.status, /CHECK FAILED/);
+  await fsp.rm(tmp, { recursive: true, force: true });
 });
