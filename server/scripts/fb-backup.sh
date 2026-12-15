@@ -26,7 +26,9 @@ T=$(date +%Y-%m-%d)
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 PG="docker exec -i root-postgres-1"
-BRIDGE=root-bridge-1
+# the bridge container ("bridge" on the VPS: compose sets container_name)
+BRIDGE=$(docker ps --format '{{.Names}}' | grep -E '^(bridge|root-bridge-1)$' | head -1)
+BRIDGE=${BRIDGE:-bridge}
 
 # 1. databases
 $PG pg_dump -U postgres -Fc farmbuddie_bridge > "$W/farmbuddie_bridge-$T.dump"
@@ -36,7 +38,7 @@ $PG pg_dumpall -U postgres --roles-only > "$W/roles-$T.sql"   # the database log
 # 1b. Firestore (farmers, farms, controllers, distributors, team ...), through the bridge
 FS_PART=""
 FS_STATUS="firestore: NOT SAVED"
-if docker exec -i "$BRIDGE" node scripts/exportFirestore.js > "$W/firestore-$T.ndjson.gz" 2> "$W/firestore.err"; then
+if docker exec "$BRIDGE" node scripts/exportFirestore.js > "$W/firestore-$T.ndjson.gz" 2> "$W/firestore.err"; then
   want=$(sed -n 's/^DOCUMENTS //p' "$W/firestore.err")
   got=$(gzip -dc "$W/firestore-$T.ndjson.gz" | grep -c . || true)
   if [ -n "$want" ] && [ "$want" = "$got" ] && [ "$got" -gt 0 ]; then

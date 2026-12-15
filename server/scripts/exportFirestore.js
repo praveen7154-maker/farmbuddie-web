@@ -3,7 +3,7 @@
 // scripts/restoreBackup.js can check it and put it back.
 //
 // Used by scripts/fb-backup.sh (the weekly full-server backup):
-//   docker exec -i root-bridge-1 node scripts/exportFirestore.js > firestore.ndjson.gz
+//   docker exec bridge node scripts/exportFirestore.js > firestore.ndjson.gz
 //
 // The file goes to stdout; the last line on stderr is "DOCUMENTS <n>"
 // (the script checks the file holds exactly that many lines).
