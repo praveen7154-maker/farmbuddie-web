@@ -310,7 +310,7 @@ async function main() {
           (f ? ` - went offline ${f.off}x, back ${f.on}x in the window${f.lastOff ? ` (last off ${ist(f.lastOff)})` : ""}` : ""));
         // Battery units (DC valve, master unit 1.0.4): cell, check-ins, alerts.
         if (u.bat != null || u.slp) {
-          console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}${u.mv ? ` (${u.mv} mV)` : ""}` +
+          console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}${u.mv ? ` (${u.mv} mV)` : ""}${u.sol != null ? `, solar ${(u.sol / 1000).toFixed(1)} V` : ""}` +
             `${u.slp ? `, checks in every ${dur(u.nx)}, last ${dur(u.age)} before the snapshot` : ""}${u.wor ? ", woken by radio for commands" : ""}` +
             `${u.al ? `, alerts: ${u.al}` : ""}${u.bat != null && u.bat <= 15 && !u.chg ? "   <-- battery low" : ""}`);
         }
@@ -347,7 +347,7 @@ async function main() {
           ? (u.cm != null ? `level ${u.cm} cm${u.pct != null ? ` (${u.pct}%)` : ""}` : "NO LEVEL (probe fault)") + (u.ma != null ? `, probe ${u.ma} mA` : "")
           : JSON.stringify(u).slice(0, 80);
         console.log(`  ${String(u.u).padEnd(17)} ${u.on ? "online " : "OFFLINE"}, ${u.k || "?"}, ${reading}, signal ${u.sig ?? "-"}%, ${u.lk || "-"}, fw ${u.fw || "-"}`);
-        console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}, reports at least every ${dur(u.nx)}, last ${dur(u.age)} before the snapshot` +
+        console.log(`  ${"".padEnd(17)} battery ${u.bat ?? "-"}%${u.chg ? " charging" : ""}${u.sol != null ? `, solar ${(u.sol / 1000).toFixed(1)} V` : ""}, reports at least every ${dur(u.nx)}, last ${dur(u.age)} before the snapshot` +
           `${u.motor ? `, Motor ${u.motor}` : ""}${u.al ? `, alerts: ${u.al}` : ""}`);
       }
     }
