@@ -37,12 +37,31 @@ const ESP_IMAGE_MAGIC = 0xe9;
 // knowing it here sends each hub image only to hubs that can run it.
 export const CHIP_ESP32 = 0;     // V1 hub, and every node
 export const CHIP_ESP32S3 = 9;   // V2 hub
-export const CHIP_NAMES = { [CHIP_ESP32]: "V1 board (ESP32)", [CHIP_ESP32S3]: "V2 board (ESP32-S3)" };
+export const CHIP_NAMES = { [CHIP_ESP32]: "V1 board (ESP32)", [CHIP_ESP32S3]: "V2/V3 board (ESP32-S3)" };
 export const imageChip = (data) => (data && data.length >= 16 ? data[12] | (data[13] << 8) : -1);
 // A hub's board, from its health report (Motor repo board.h BOARD_NAME);
 // null when unknown (older firmware) - the hub's own chip check covers it.
-const BOARD_CHIPS = new Map([["v1", CHIP_ESP32], ["v2-s3", CHIP_ESP32S3]]);
+const BOARD_CHIPS = new Map([["v1", CHIP_ESP32], ["v2-s3", CHIP_ESP32S3], ["v3-s3", CHIP_ESP32S3]]);
 export const boardChip = (board) => (BOARD_CHIPS.has(board) ? BOARD_CHIPS.get(board) : null);
+export const BOARD_NAMES = { v1: "V1 board (ESP32)", "v2-s3": "V2 board (ESP32-S3)", "v3-s3": "V3 board (ESP32-S3)" };
+// V2 and V3 are both ESP32-S3, so the chip can't tell them apart: since
+// 1.0.9 every hub image says its board ("FARMBUDDIE-FW-BOARD=v3-s3;" - Motor
+// repo config.h FW_BOARD_MARKER). A V2 hub on 1.0.8 or older doesn't check
+// that label itself - this server is what keeps a V3 image off it (its STOP
+// relay is on another pin). An image without the label is an older one:
+// V1 by chip, or V2.
+const BOARD_PREFIX = Buffer.from("FARMBUDDIE-FW-BOARD=");
+export function boardLabels(data) {
+  return labelsAfter(data, BOARD_PREFIX);
+}
+// The board a hub image is for: its label, or (older images) by chip.
+export function imageBoard(data) {
+  const labels = boardLabels(data);
+  if (labels.length === 1) return BOARD_CHIPS.has(labels[0]) && BOARD_CHIPS.get(labels[0]) === imageChip(data) ? labels[0] : null;
+  if (labels.length > 1) return null;
+  const chip = imageChip(data);
+  return chip === CHIP_ESP32 ? "v1" : chip === CHIP_ESP32S3 ? "v2-s3" : null;
+}
 export const maxFirmwareBytes = (product, chip) =>
   (product === "hub" && chip === CHIP_ESP32S3 ? MAX_FIRMWARE_BYTES_S3 : MAX_FIRMWARE_BYTES);
 const VERSION_RE = /^[A-Za-z0-9._-]{1,32}$/;
@@ -65,9 +84,12 @@ const PRODUCT_NAMES = { "motor-node": "motor node", valve: "valve unit", "filter
 // ProductLabelScanner (Motor repo, ota_manager.cpp) and public/js/ota.js.
 const LABEL_PREFIX = Buffer.from("FARMBUDDIE-FW-PRODUCT=");
 export function productLabels(data) {
+  return labelsAfter(data, LABEL_PREFIX);
+}
+function labelsAfter(data, prefix) {
   const found = new Set();
-  for (let i = data.indexOf(LABEL_PREFIX); i >= 0; i = data.indexOf(LABEL_PREFIX, i + 1)) {
-    let j = i + LABEL_PREFIX.length;
+  for (let i = data.indexOf(prefix); i >= 0; i = data.indexOf(prefix, i + 1)) {
+    let j = i + prefix.length;
     let value = "";
     while (j < data.length && value.length <= 24) {
       const c = data[j];
@@ -311,10 +333,14 @@ export function createOtaModule({ store, publish, listFleet, publicBaseUrl, publ
     if (!PRODUCTS.includes(product)) return res.status(400).json({ error: `Unknown product "${product}"` });
     if (!Buffer.isBuffer(data) || data.length === 0) return res.status(400).json({ error: "Empty upload - send the .bin as application/octet-stream" });
     if (data[0] !== ESP_IMAGE_MAGIC) {
-      return res.status(400).json({ error: "Not an ESP32 firmware image - choose .pio/build/hub_v2/firmware.bin (V2 board) or esp32dev/firmware.bin (V1)" });
+      return res.status(400).json({ error: "Not an ESP32 firmware image - choose .pio/build/hub_v3/firmware.bin (V3 board), hub_v2 (V2) or esp32dev (V1)" });
     }
     const chip = imageChip(data);
     if (product === "hub" && !CHIP_NAMES[chip]) return res.status(400).json({ error: `Built for a chip no hub has (chip id ${chip})` });
+    const board = product === "hub" ? imageBoard(data) : null;
+    if (product === "hub" && !board) {
+      return res.status(400).json({ error: `This image's board label (${boardLabels(data).join(", ") || "none"}) doesn't match its chip - rebuild it` });
+    }
     // A node image is staged in the hub's spare app slot, so a V1 hub's limit applies.
     const max = maxFirmwareBytes(product, chip);
     if (data.length > max) return res.status(400).json({ error: `Firmware is ${data.length} bytes - more than the ${max}-byte app slot` });
@@ -333,7 +359,7 @@ export function createOtaModule({ store, publish, listFleet, publicBaseUrl, publ
     try {
       const sha256 = crypto.createHash("sha256").update(data).digest("hex");
       await store.saveFirmware({ sha256, version, product, size: data.length, data, uploadedBy: req.decodedToken.email });
-      return res.json({ sha256, size: data.length, version, product, chip, url: firmwareUrl(sha256) });
+      return res.json({ sha256, size: data.length, version, product, chip, board, url: firmwareUrl(sha256) });
     } catch (err) {
       console.error("[ota] firmware save failed:", err);
       return res.status(500).json({ error: "Failed to store the firmware" });
@@ -377,23 +403,38 @@ export function createOtaModule({ store, publish, listFleet, publicBaseUrl, publ
         if (unknown.length) return res.status(400).json({ error: `Unknown farm(s): ${unknown.join(", ")}` });
         targets = ids.map((id) => byId.get(id));
       }
-      // A hub image runs on one board only (V1 ESP32 or V2 ESP32-S3) - not to
-      // hubs known to have the other. "All" skips them (and so goes farm by
-      // farm instead of the broadcast every hub hears); picking one is an error.
+      // A hub image runs on one board only (V1, V2 or V3) - not to hubs known
+      // to have another. "All" skips them (and so goes farm by farm instead of
+      // the broadcast every hub hears); picking one is an error.
       let skipped = [];
       if (!isNodeProduct(product)) {
-        const chip = imageChip(await store.getFirmwareData(sha256));
-        const otherBoard = (t) => boardChip(t.board) !== null && boardChip(t.board) !== chip;
+        const board = imageBoard(await store.getFirmwareData(sha256));
+        const otherBoard = (t) => boardChip(t.board) !== null && t.board !== board;
         skipped = targets.filter(otherBoard);
         if (skipped.length && !all) {
           return res.status(400).json({
-            error: `Farm(s) ${skipped.map((t) => t.farmId).join(", ")} have a ${CHIP_NAMES[boardChip(skipped[0].board)]} hub - this image is for the ${CHIP_NAMES[chip] || "other board"} - untick them`
+            error: `Farm(s) ${skipped.map((t) => t.farmId).join(", ")} have a ${BOARD_NAMES[skipped[0].board]} hub - this image is for the ${BOARD_NAMES[board] || "other board"} - untick them`
           });
         }
         targets = targets.filter((t) => !otherBoard(t));
       }
       if (targets.length === 0) {
         return res.status(400).json({ error: skipped.length ? "No farm has a hub for this image's board" : "No farms to update" });
+      }
+      // Motor units: V2 and V3 are both ESP32-S3, and a V2 unit on 1.0.7 or
+      // older doesn't check the board label itself - a V3 image would install
+      // and drive STOP on the wrong pin. Farms with a motor unit of the same
+      // chip but another board don't get the image.
+      if (product === "motor-node") {
+        const board = imageBoard(await store.getFirmwareData(sha256));
+        const clash = targets.filter((t) => (t.motorNodeBoards || []).some((b) =>
+          boardChip(b) !== null && boardChip(b) === boardChip(board) && b !== board));
+        if (clash.length) {
+          return res.status(400).json({
+            error: `Farm(s) ${clash.map((t) => t.farmId).join(", ")} have a motor unit on another board ` +
+              `(${[...new Set(clash.flatMap((t) => t.motorNodeBoards))].map((b) => BOARD_NAMES[b] || b).join(", ")}) - this image is for the ${BOARD_NAMES[board] || "other board"} - untick them`
+          });
+        }
       }
       // A node image only goes to farms that have that kind of unit -
       // otherwise the hub downloads it, restarts and offers it to nobody.

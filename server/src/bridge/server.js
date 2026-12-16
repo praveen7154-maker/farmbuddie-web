@@ -78,9 +78,13 @@ export const ota = createOtaModule({
       farmerName: f.farmerName,
       online: f.online,
       fwVersion: f.deviceStatus?.health?.fw_version || null,
-      board: f.deviceStatus?.health?.board || null,   // "v1" | "v2-s3" - see ota.js boardChip()
+      board: f.deviceStatus?.health?.board || null,   // "v1" | "v2-s3" | "v3-s3" - see ota.js boardChip()
       units: f.units,
-      motorNodeLabels: f.motorNodeLabels || []
+      motorNodeLabels: f.motorNodeLabels || [],
+      // Each motor unit's board, from its own status ("v1" | "v2-s3" | "v3-s3").
+      motorNodeBoards: [...new Set(Object.entries(f.deviceStatus || {})
+        .filter(([k, v]) => /^motor([2-9]|\d{2,})$/.test(k) && v && typeof v.board === "string")
+        .map(([, v]) => v.board))]
     })),
   publicBaseUrl: config.otaPublicBaseUrl
 });

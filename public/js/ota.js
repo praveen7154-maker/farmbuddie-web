@@ -66,13 +66,22 @@ const unitCount = (f, p = product()) => (UNIT_KEY[p] ? Number(f.units?.[UNIT_KEY
 // board each hub reports in its health - see imageChip()/boardChip() in the
 // server's ota.js. A hub refuses an image for the other chip.
 const CHIP_ESP32 = 0, CHIP_ESP32S3 = 9;
-const CHIP_TEXT = { [CHIP_ESP32]: "V1 board (ESP32)", [CHIP_ESP32S3]: "V2 board (ESP32-S3)" };
-const BOARD_CHIP = { v1: CHIP_ESP32, "v2-s3": CHIP_ESP32S3 };
-const BOARD_TEXT = { v1: "V1", "v2-s3": "V2 (S3)" };
+const CHIP_TEXT = { [CHIP_ESP32]: "V1 board (ESP32)", [CHIP_ESP32S3]: "V2/V3 board (ESP32-S3)" };
+const BOARD_CHIP = { v1: CHIP_ESP32, "v2-s3": CHIP_ESP32S3, "v3-s3": CHIP_ESP32S3 };
+const BOARD_TEXT = { v1: "V1", "v2-s3": "V2 (S3)", "v3-s3": "V3 (S3)" };
+const BOARD_LONG = { v1: "V1 board (ESP32)", "v2-s3": "V2 board (ESP32-S3)", "v3-s3": "V3 board (ESP32-S3)" };
 const boardChipOf = (f) => (Object.prototype.hasOwnProperty.call(BOARD_CHIP, f.board) ? BOARD_CHIP[f.board] : null);
-const fileChipKnown = () => Boolean(fileInfo && CHIP_TEXT[fileInfo.chip]);
-// A hub known to have the other board than the chosen hub image (unknown: allowed).
-const otherBoard = (f) => !isNode() && fileChipKnown() && boardChipOf(f) !== null && boardChipOf(f) !== fileInfo.chip;
+const fileChipKnown = () => Boolean(fileInfo && CHIP_TEXT[fileInfo.chip] && fileInfo.board);
+// The board a hub image is for - see imageBoard() in the server's ota.js: its
+// "FARMBUDDIE-FW-BOARD=" label, or (older images, no label) V1 / V2 by chip.
+function imageBoardOf(bytes, chip) {
+  const labels = productLabels(bytes, "FARMBUDDIE-FW-BOARD=");
+  if (labels.length === 1) return BOARD_CHIP[labels[0]] === chip && Object.prototype.hasOwnProperty.call(BOARD_CHIP, labels[0]) ? labels[0] : null;
+  if (labels.length > 1) return null;
+  return chip === CHIP_ESP32 ? "v1" : chip === CHIP_ESP32S3 ? "v2-s3" : null;
+}
+// A hub known to have another board than the chosen hub image (unknown: allowed).
+const otherBoard = (f) => !isNode() && fileChipKnown() && boardChipOf(f) !== null && f.board !== fileInfo.board;
 // A farm the chosen image can go to. An old server without units: all.
 const eligible = (f) => (!isNode() || !f.units || unitCount(f) > 0) && !otherBoard(f);
 // The app slot the image must fit: a V2 hub's is bigger. Node images are
@@ -90,8 +99,8 @@ const unitsText = (f) => {
 };
 // Which device the image says it is for - see productLabels() in the
 // server's ota.js (same rules).
-function productLabels(bytes) {
-  const prefix = new TextEncoder().encode("FARMBUDDIE-FW-PRODUCT=");
+function productLabels(bytes, prefixText = "FARMBUDDIE-FW-PRODUCT=") {
+  const prefix = new TextEncoder().encode(prefixText);
   const found = new Set();
   outer: for (let i = 0; i + prefix.length < bytes.length; i++) {
     for (let k = 0; k < prefix.length; k++) if (bytes[i + k] !== prefix[k]) continue outer;
@@ -202,6 +211,7 @@ $("binInput").addEventListener("change", async (e) => {
       hasKey: config ? bytesInclude(fileBytes, config.publicKeyPem) : false,
       labels: productLabels(fileBytes)
     };
+    fileInfo.board = imageBoardOf(fileBytes, fileInfo.chip);
   }
   renderChecks();
   // A farm ticked for an image of the other board can't take this one.
@@ -234,7 +244,7 @@ function fileProblems() {
   if (!fileInfo.isEsp) p.push("Not an ESP32 firmware image");
   const lp = labelProblem();
   if (lp) p.push(lp);
-  if (!isNode() && fileInfo.isEsp && !fileChipKnown()) p.push(`Built for a chip no hub has (chip id ${fileInfo.chip})`);
+  if (!isNode() && fileInfo.isEsp && !fileChipKnown()) p.push(boardCheckText());
   if (config && fileInfo.size > maxBytes()) p.push(`Too big for the hub (${fileInfo.size} > ${maxBytes()} bytes)`);
   if (!fileInfo.hasKey) p.push("Doesn't contain the fleet's OTA public key - rebuild from the current repo");
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(versionValue())) p.push("Enter the version (same as FIRMWARE_VERSION in config.h)");
@@ -265,10 +275,10 @@ function renderChecks() {
 }
 
 function boardCheckText() {
-  if (!fileChipKnown()) return `Built for a chip no hub has (chip id ${fileInfo.chip})`;
+  if (!fileChipKnown()) return CHIP_TEXT[fileInfo.chip] ? "Its board label doesn't match its chip - rebuild it" : `Built for a chip no hub has (chip id ${fileInfo.chip})`;
   const farms = config?.farms || [];
   const other = farms.filter(otherBoard).length;
-  return `Built for the ${CHIP_TEXT[fileInfo.chip]}` +
+  return `Built for the ${BOARD_LONG[fileInfo.board]}` +
     (other ? ` - ${other} hub${other > 1 ? "s" : ""} with the other board ${other > 1 ? "are" : "is"} left out` : "");
 }
 
@@ -328,7 +338,7 @@ function renderFarms() {
       <td>${esc(unitsText(f))}</td>
     </tr>`).join("") : `<tr><td colspan="7">${!config?.farms?.length ? "No farms with a controller"
       : isNode() && !config.farms.some(eligible) ? `No farm has a ${UNIT_WORD[product()][0]} paired`
-      : !config.farms.some(eligible) ? `No farm has a hub with the ${CHIP_TEXT[fileInfo.chip]}`
+      : !config.farms.some(eligible) ? `No farm has a hub with the ${BOARD_LONG[fileInfo.board]}`
       : "No farm matches the filters"}</td></tr>`;
   // Header box = every farm the filters show (all pages), not just this page.
   const allShownPicked = farms.length > 0 && farms.every((f) => selectedFarms.has(f.farmId));
@@ -339,7 +349,7 @@ function renderFarms() {
   $("farmCount").textContent = isNode()
     ? `${farms.length} of ${pool} farms with a ${UNIT_WORD[product()][0]} shown`
     : pool < (config?.farms?.length || 0)
-      ? `${farms.length} of ${pool} farms with a ${CHIP_TEXT[fileInfo.chip]} hub shown`
+      ? `${farms.length} of ${pool} farms with a ${BOARD_LONG[fileInfo.board]} hub shown`
       : `${farms.length} of ${config?.farms?.length || 0} farms shown`;
   renderPager($("farmPager"), farmPage, totalPages, farms.length, "farms", (p) => { farmPage = p; renderFarms(); });
   updateTargetNote();

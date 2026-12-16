@@ -212,6 +212,13 @@ async function main() {
         `${o.resets ? `, ${o.resets} modem reset(s)` : ""}${o.net_down ? ", GSM network seen down" : ""}${o.csq != null ? `, CSQ ${o.csq}` : ""})`);
     }
     if (h.crash) console.log(`  last crash        ${h.crash}`);
+    if (h.battery_mv !== undefined || h.supply_5v_mv !== undefined) {
+      const parts = [];
+      if (h.battery_mv !== undefined) parts.push(`battery ${(h.battery_mv / 1000).toFixed(2)} V (${h.battery_percent ?? "?"}%)`);
+      if (h.supply_5v_mv !== undefined) parts.push(`5V supply ${(h.supply_5v_mv / 1000).toFixed(2)} V`);
+      const low5 = h.supply_5v_mv !== undefined && h.supply_5v_mv < 4600;
+      console.log(`  power             ${parts.join(", ")}${low5 ? "   <-- the 5V rail is low: check the power supply" : ""}`);
+    }
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
       `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}`);
     // Master unit firmware 1.0.6, V1 board: voltage samples its glitch filter

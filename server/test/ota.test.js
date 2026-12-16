@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import express from "express";
 import {
   createOtaModule, productLabels, otaManifest, verifyReleaseSignature, nodeOutcomeOf, summarizeNodes, outcomeOf,
-  imageChip, boardChip, maxFirmwareBytes, CHIP_ESP32, CHIP_ESP32S3, MAX_FIRMWARE_BYTES, MAX_FIRMWARE_BYTES_S3,
+  imageChip, boardChip, imageBoard, boardLabels, maxFirmwareBytes, CHIP_ESP32, CHIP_ESP32S3, MAX_FIRMWARE_BYTES, MAX_FIRMWARE_BYTES_S3,
   OTA_BROADCAST_TOPIC, parseByteRange, withMissingMotorNodes, HUB_ANSWER_MS, AUTO_RESEND_MAX_TRIES
 } from "../src/bridge/ota.js";
 import { loadSigningKey, signRelease, otaManifest as browserManifest } from "../../public/js/ota-crypto.js";
@@ -377,6 +377,88 @@ test("\"all\" still uses the broadcast when every hub can run the image", async 
     });
     assert.equal(res.status, 200);
     assert.deepEqual(published.map((p) => p.topic), [OTA_BROADCAST_TOPIC]);
+  }, fleet);
+});
+
+test("V2 and V3 (both ESP32-S3) are told apart by the board label", async () => {
+  const v3img = () => { const d = fakeImage("hub", 4096, CHIP_ESP32S3); Buffer.from("FARMBUDDIE-FW-BOARD=v3-s3;").copy(d, 3500); return d; };
+  const v2img = () => { const d = fakeImage("hub", 4096, CHIP_ESP32S3); Buffer.from("FARMBUDDIE-FW-BOARD=v2-s3;").copy(d, 3500); return d; };
+  assert.equal(imageBoard(v3img()), "v3-s3");
+  assert.equal(imageBoard(v2img()), "v2-s3");
+  assert.equal(imageBoard(fakeImage("hub", 4096, CHIP_ESP32S3)), "v2-s3");   // older, unlabelled S3 image
+  assert.equal(imageBoard(fakeImage("hub")), "v1");
+  const wrong = fakeImage("hub");   // an ESP32 image labelled for an S3 board
+  Buffer.from("FARMBUDDIE-FW-BOARD=v3-s3;").copy(wrong, 3500);
+  assert.equal(imageBoard(wrong), null);
+  assert.deepEqual(boardLabels(Buffer.from("xFARMBUDDIE-FW-BOARD=\0yFARMBUDDIE-FW-BOARD=v3-s3;")), ["v3-s3"]);
+
+  const fleet = [
+    { farmId: "1", nodeId: "MOTOR_1", online: true, board: "v2-s3" },   // a V2 hub on 1.0.8: doesn't check the label itself
+    { farmId: "2", nodeId: "MOTOR_1", online: true, board: "v3-s3" }
+  ];
+  await withServer(async ({ base, published }) => {
+    const upload = async (data, version) => (await fetch(`${base}/firmware`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Firmware-Version": version }, body: data
+    })).json();
+    const key = await loadSigningKey(PRIV_PEM, "");
+    const release = async (up, version, target) => fetch(`${base}/releases`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sha256: up.sha256, version, signature: await signRelease(key, PUB_PEM, up.sha256, up.size, version), target })
+    });
+    const up3 = await upload(v3img(), "1.0.9");
+    assert.equal(up3.board, "v3-s3");
+    const bad = await release(up3, "1.0.9", { farmIds: ["1"] });
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /Farm\(s\) 1 have a V2 board \(ESP32-S3\) hub - this image is for the V3 board/);
+    const all = await release(up3, "1.0.9", "all");
+    assert.deepEqual(await all.json(), { releaseId: 1, targets: 1, skipped: ["1"] });
+    assert.deepEqual(published.map((p) => p.topic), ["farm/2/MOTOR_1/ota/cmd"]);   // never the broadcast the V2 hub hears
+
+    const up2 = await upload(fakeImage("hub", 4096, CHIP_ESP32S3), "1.0.8b");   // an older V2 image
+    const bad2 = await release(up2, "1.0.8b", { farmIds: ["2"] });
+    assert.equal(bad2.status, 400);
+    assert.match((await bad2.json()).error, /V3 board/);
+  }, fleet);
+
+  await withServer(async ({ base }) => {
+    const res = await fetch(`${base}/firmware`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Firmware-Version": "1.0.9" }, body: wrong
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /board label/);
+  });
+});
+
+test("a V3 motor-unit image never goes to a farm with a V2 motor unit (and the other way round)", async () => {
+  const img = (board) => { const d = fakeImage("motor-node", 4096, CHIP_ESP32S3); Buffer.from(`FARMBUDDIE-FW-BOARD=${board};`).copy(d, 3500); return d; };
+  const fleet = [
+    { farmId: "1", nodeId: "MOTOR_1", online: true, board: "v2-s3", units: { motorNodes: 1 }, motorNodeBoards: ["v2-s3"] },   // unit on 1.0.7: no label check
+    { farmId: "2", nodeId: "MOTOR_1", online: true, board: "v3-s3", units: { motorNodes: 1 }, motorNodeBoards: ["v3-s3"] },
+    { farmId: "3", nodeId: "MOTOR_1", online: true, board: "v1", units: { motorNodes: 2 }, motorNodeBoards: ["v1"] }
+  ];
+  await withServer(async ({ base, published }) => {
+    const key = await loadSigningKey(PRIV_PEM, "");
+    const send = async (data, version, farmIds) => {
+      const up = await (await fetch(`${base}/firmware`, {
+        method: "POST", body: data,
+        headers: { "Content-Type": "application/octet-stream", "X-Firmware-Version": version, "X-Firmware-Product": "motor-node" }
+      })).json();
+      return fetch(`${base}/releases`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sha256: up.sha256, version, product: "motor-node", target: { farmIds },
+          signature: await signRelease(key, PUB_PEM, up.sha256, up.size, version, "motor-node") })
+      });
+    };
+    const bad = await send(img("v3-s3"), "1.0.8", ["1", "2"]);
+    assert.equal(bad.status, 400);
+    assert.match((await bad.json()).error, /Farm\(s\) 1 have a motor unit on another board \(V2 board \(ESP32-S3\)\) - this image is for the V3 board/);
+    assert.equal(published.length, 0);
+    assert.equal((await send(img("v3-s3"), "1.0.8", ["2"])).status, 200);
+    const bad2 = await send(img("v2-s3"), "1.0.8b", ["2"]);
+    assert.equal(bad2.status, 400);
+    assert.match((await bad2.json()).error, /V3 board \(ESP32-S3\)\) - this image is for the V2 board/);
+    // A V1 (ESP32) unit is told apart by its chip already - not this check's business.
+    assert.equal((await send(img("v2-s3"), "1.0.8c", ["1", "3"])).status, 200);
   }, fleet);
 });
 

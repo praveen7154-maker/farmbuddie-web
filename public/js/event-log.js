@@ -80,7 +80,7 @@ function renderFarmSelect() {
   const keep = $("farmSelect").value;
   $("farmSelect").innerHTML = `<option value="">${shown.length ? "Choose a farm" : "No farm matches"}</option>` +
     shown.map((f) => `<option value="${esc(f.farmId)}">${esc(f.farmId)} - ${esc(f.farmerName || "?")}` +
-      `${f.serial ? ` - ${esc(f.serial)}` : ""} ${f.online ? "● online" : "○ offline"}${f.board && f.board !== "v2-s3" ? " (V1 - no log)" : ""}</option>`).join("");
+      `${f.serial ? ` - ${esc(f.serial)}` : ""} ${f.online ? "● online" : "○ offline"}${f.board === "v1" ? " (V1 - no log)" : ""}</option>`).join("");
   if (shown.some((f) => f.farmId === keep)) $("farmSelect").value = keep;
   $("readCardBtn").disabled = !$("farmSelect").value;
 }
