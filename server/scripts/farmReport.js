@@ -249,18 +249,43 @@ async function main() {
           `${m.wifi_no_link ? "   <-- the hub didn't take those links" : ""}`);
       }
       // Which device linked / dropped last: painlessMesh's node id is the
-      // last 4 bytes of its WiFi MAC - matched to a unit that reported that
-      // MAC (its station MAC, or the AP one, +1), else shown as the MAC end.
+      // last 4 bytes of the unit's WiFi MAC (its station MAC, or the AP one =
+      // station + 1). Units report their eFuse MAC as "mac" printed from a
+      // little-endian uint64 - byte-reversed (MOTOR_3 "D06A0FE9BFB4" is
+      // B4:BF:E9:0F:6A:D0) - so both byte orders are tried, against every
+      // unit that reported a MAC and the hub's own list (mesh_units_seen_mac,
+      // which also covers valve units).
+      const { rows: macRows } = await pool.query(
+        `SELECT DISTINCT ON (event_type) event_type, upper(payload->>'mac') AS mac,
+                payload->'mesh_units_seen' AS seen, payload->'mesh_units_seen_mac' AS seen_mac
+           FROM device_events
+          WHERE farm_id = $1 AND recorded_at > now() - interval '60 days'
+            AND (payload ? 'mac' OR payload ? 'mesh_units_seen_mac')
+          ORDER BY event_type, recorded_at DESC`, [farmId]);
+      const knownMacs = new Map();   // MAC hex (as reported) -> unit name
+      for (const r of macRows) {
+        if (r.mac) knownMacs.set(r.mac, r.event_type.replace(/_status$/, "").replace(/^motor(\d+)/, "MOTOR_$1"));
+        if (Array.isArray(r.seen) && Array.isArray(r.seen_mac)) {
+          r.seen_mac.forEach((mac, i) => { if (mac && r.seen[i]) knownMacs.set(String(mac).toUpperCase(), r.seen[i]); });
+        }
+      }
+      const unitForNodeId = (id) => {
+        const want = new Set([Number(id) >>> 0, (Number(id) - 1) >>> 0]);
+        const names = new Set();
+        for (const [mac, name] of knownMacs) {
+          if (!/^[0-9A-F]{12}$/.test(mac)) continue;
+          const bytes = mac.match(/../g);
+          for (const order of [bytes, [...bytes].reverse()]) {
+            if (want.has(parseInt(order.slice(2).join(""), 16) >>> 0)) names.add(name);
+          }
+        }
+        return [...names];
+      };
       for (const [what, id] of [["linked", m.last_join], ["dropped", m.last_drop], ["no link", m.wifi_no_link_last]]) {
         if (!id) continue;
         const hex = (Number(id) >>> 0).toString(16).padStart(8, "0").toUpperCase();
-        const near = [hex, ((Number(id) - 1) >>> 0).toString(16).padStart(8, "0").toUpperCase()];
-        const { rows: who } = await pool.query(
-          `SELECT DISTINCT ON (event_type) event_type, upper(payload->>'mac') AS mac FROM device_events
-            WHERE farm_id = $1 AND recorded_at > now() - interval '60 days'
-              AND (upper(payload->>'mac') LIKE '%' || $2 OR upper(payload->>'mac') LIKE '%' || $3)
-            ORDER BY event_type, recorded_at DESC`, [farmId, near[0], near[1]]);
-        const name = who.length ? who.map((w) => w.event_type.replace(/_status$/, "").replace(/^motor(\d+)/, "MOTOR_$1")).join(", ") : "not a unit that has reported here";
+        const who = unitForNodeId(id);
+        const name = who.length ? who.join(", ") : "not a unit that has reported here";
         console.log(`  last device ${what.padEnd(7)} id ${id} (MAC ..:${hex.match(/../g).join(":")}) - ${name}`);
       }
       for (const [k, n] of Object.entries(m.motor_nodes || {})) {
