@@ -242,6 +242,12 @@ async function main() {
         console.log(`  mesh buffers      full-link drops ${m.send_drops}, no-memory receive drops ${m.rx_nomem ?? 0} since boot` +
           `${m.rx_nomem ? "   <-- the hub ran out of memory" : ""}`);
       }
+      // Links the hub closed because its send list to them stayed full (hub
+      // 1.0.10 - a unit that heard nothing from the hub while the hub heard it).
+      if (m.one_way_closed !== undefined) {
+        console.log(`  one-way links     ${m.one_way_closed} closed since boot (send list full 30 s)` +
+          (m.one_way_closed ? ` - last: id ${m.one_way_last ?? "?"}` : ""));
+      }
       // Units that joined the hub's WiFi but whose mesh link never followed -
       // the hub didn't take the link (hub firmware of Dec 2026, numbered 1.0.1 - mesh_join_watch.h).
       if (m.wifi_joins !== undefined) {
