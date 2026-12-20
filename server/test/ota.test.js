@@ -185,7 +185,7 @@ test("a valve image goes to the chosen farms' hubs as node_ota_start", async () 
     // Not to a farm without a valve unit - its hub would fetch it for nobody.
     const none = await post({ sha256: up.sha256, version: "1.0.2", signature: sig, product: "valve", target: { farmIds: ["1", "2"] } });
     assert.equal(none.status, 400);
-    assert.match((await none.json()).error, /Farm\(s\) 1 have no valve unit/);
+    assert.match((await none.json()).error, /farm 1 \(has no valve unit\)/);
     assert.equal(published.length, 0);
 
     const ok = await post({ sha256: up.sha256, version: "1.0.2", signature: sig, product: "valve", target: { farmIds: ["2"] } });
@@ -347,7 +347,7 @@ test("a hub image goes only to hubs with its board", async () => {
     // Picking a V1 hub for a V2 image is an error, before anything is sent.
     const bad = await post({ farmIds: ["1", "2"] });
     assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /Farm\(s\) 1 have a V1 board \(ESP32\) hub - this image is for the V2 board/);
+    assert.match((await bad.json()).error, /farm 1 \(has a V1 hub\) - untick it/);
     assert.equal(published.length, 0);
 
     // "All": the V1 hub is skipped, so it goes farm by farm, not on the broadcast every hub hears.
@@ -409,7 +409,7 @@ test("V2 and V3 (both ESP32-S3) are told apart by the board label", async () => 
     assert.equal(up3.board, "v3-s3");
     const bad = await release(up3, "1.0.9", { farmIds: ["1"] });
     assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /Farm\(s\) 1 have a V2 board \(ESP32-S3\) hub - this image is for the V3 board/);
+    assert.match((await bad.json()).error, /farm 1 \(has a V2 \(S3\) hub\)/);
     const all = await release(up3, "1.0.9", "all");
     assert.deepEqual(await all.json(), { releaseId: 1, targets: 1, skipped: ["1"] });
     assert.deepEqual(published.map((p) => p.topic), ["farm/2/MOTOR_1/ota/cmd"]);   // never the broadcast the V2 hub hears
@@ -417,7 +417,7 @@ test("V2 and V3 (both ESP32-S3) are told apart by the board label", async () => 
     const up2 = await upload(fakeImage("hub", 4096, CHIP_ESP32S3), "1.0.8b");   // an older V2 image
     const bad2 = await release(up2, "1.0.8b", { farmIds: ["2"] });
     assert.equal(bad2.status, 400);
-    assert.match((await bad2.json()).error, /V3 board/);
+    assert.match((await bad2.json()).error, /farm 2 \(has a V3 \(S3\) hub\)/);
   }, fleet);
 
   await withServer(async ({ base }) => {
@@ -451,14 +451,17 @@ test("a V3 motor-unit image never goes to a farm with a V2 motor unit (and the o
     };
     const bad = await send(img("v3-s3"), "1.0.8", ["1", "2"]);
     assert.equal(bad.status, 400);
-    assert.match((await bad.json()).error, /Farm\(s\) 1 have a motor unit on another board \(V2 board \(ESP32-S3\)\) - this image is for the V3 board/);
+    assert.match((await bad.json()).error, /farm 1 \(has a V2 \(S3\) motor unit\)/);
     assert.equal(published.length, 0);
     assert.equal((await send(img("v3-s3"), "1.0.8", ["2"])).status, 200);
     const bad2 = await send(img("v2-s3"), "1.0.8b", ["2"]);
     assert.equal(bad2.status, 400);
-    assert.match((await bad2.json()).error, /V3 board \(ESP32-S3\)\) - this image is for the V2 board/);
-    // A V1 (ESP32) unit is told apart by its chip already - not this check's business.
-    assert.equal((await send(img("v2-s3"), "1.0.8c", ["1", "3"])).status, 200);
+    assert.match((await bad2.json()).error, /farm 2 \(has a V3 \(S3\) motor unit\)/);
+    // A farm whose motor units are all V1 doesn't get a V2 image either.
+    const bad3 = await send(img("v2-s3"), "1.0.8c", ["1", "3"]);
+    assert.equal(bad3.status, 400);
+    assert.match((await bad3.json()).error, /farm 3 \(its motor units are V1\)/);
+    assert.equal((await send(img("v2-s3"), "1.0.8c", ["1"])).status, 200);
   }, fleet);
 });
 

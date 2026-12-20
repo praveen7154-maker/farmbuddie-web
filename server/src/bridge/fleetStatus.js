@@ -2,6 +2,7 @@ import { db } from "../firebaseAdmin.js";
 import { MOTOR_NUMBERS } from "./motorNumbers.js";
 import { farmUnitCounts, farmMotorNodeLabels } from "./farmUnits.js";
 import { liveSnapshot } from "./firestoreMirror.js";
+import { lastSensorsPayload } from "./liveGateway.js";
 
 // Same "still talking to the broker" threshold as the web admin panel's
 // own isDeviceOnline() (public/js/device-status-render.js) and device-view.js
@@ -51,7 +52,9 @@ export async function getFleetStatus() {
       distributorId: f.leadSource?.distributorId || null,   // who onboarded this farmer (Lead Source)
       online,
       lastSeen: lastSeenMs,
-      units: farmUnitCounts(f),   // { motorNodes, valves, backwash } - see farmUnits.js
+      // { motorNodes, valves, butterflyValves, dcValves, levels, backwash } - see farmUnits.js.
+      // Water level units are in the sensors snapshot (memory only).
+      units: farmUnitCounts({ ...f, deviceStatus: { ...(f.deviceStatus || {}), sensors: lastSensorsPayload(f.controller?.uniqueId) } }),
       motorNodeLabels: farmMotorNodeLabels(f, deviceStatus?.motor1),   // ["MOTOR_2", ...] - see farmUnits.js
       deviceStatus: deviceStatus
         ? {

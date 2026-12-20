@@ -8,6 +8,7 @@ import { isAdmin } from "../adminAuth.js";
 import { publishCommand, isBridgeConnected } from "./mqttBridge.js";
 import { queryEvents, queryAlerts, checkPostgresHealth } from "./postgres.js";
 import { getFleetStatus } from "./fleetStatus.js";
+import { otaFleetEntry } from "./farmUnits.js";
 import { issueDeviceCredentialByFarmId } from "../deviceProvisioning.js";
 import { buildDeviceQrPng } from "./qrPayload.js";
 import { createOtaModule } from "./ota.js";
@@ -70,22 +71,7 @@ app.get("/healthz", async (req, res) => {
 export const ota = createOtaModule({
   store: pgOtaStore,
   publish: publishJson,
-  listFleet: async () => (await getFleetStatus())
-    .filter((f) => f.farmId)
-    .map((f) => ({
-      farmId: f.farmId,
-      nodeId: f.nodeId || "MOTOR_1",
-      farmerName: f.farmerName,
-      online: f.online,
-      fwVersion: f.deviceStatus?.health?.fw_version || null,
-      board: f.deviceStatus?.health?.board || null,   // "v1" | "v2-s3" | "v3-s3" - see ota.js boardChip()
-      units: f.units,
-      motorNodeLabels: f.motorNodeLabels || [],
-      // Each motor unit's board, from its own status ("v1" | "v2-s3" | "v3-s3").
-      motorNodeBoards: [...new Set(Object.entries(f.deviceStatus || {})
-        .filter(([k, v]) => /^motor([2-9]|\d{2,})$/.test(k) && v && typeof v.board === "string")
-        .map(([, v]) => v.board))]
-    })),
+  listFleet: async () => (await getFleetStatus()).filter((f) => f.farmId).map(otaFleetEntry),
   publicBaseUrl: config.otaPublicBaseUrl
 });
 app.use("/ota/firmware", ota.publicRouter);

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import express from "express";
 import { OTA_SIGNING_PUBLIC_KEY_PEM } from "./otaSigningKey.js";
-import { unitsForProduct } from "./farmUnits.js";
+import { OTA_PRODUCTS, farmTargetCheck, imageBoardProblem } from "./otaTargets.js";
 import { isAdmin } from "../adminAuth.js";
 
 // Web-panel OTA (admin panel > OTA). The admin uploads a firmware.bin, signs
@@ -14,7 +14,8 @@ import { isAdmin } from "../adminAuth.js";
 //   - records every hub's farm/<id>/<node>/ota/status reply against the
 //     release, for the page's live progress table and summary.
 //
-// Node images (motor-node / valve / filter-backwash) go the same way to the
+// Node images (motor-node / valve / butterfly-valve / filter-backwash /
+// dc-valve / water-level) go the same way to the
 // chosen farms' hubs as "node_ota_start": the hub downloads and stages the
 // image, then hands it to its nodes over mesh/LoRa/RS485 (Motor repo's
 // node_ota_server.h). Each node's progress comes back on the hub's
@@ -72,9 +73,8 @@ const FARM_RE = /^\d{1,6}$/;
 const ACTIVE_STATES = new Set(["starting", "downloading", "verifying", "flashing", "downloaded"]);
 const BUSY_ERRORS = new Set(["pump_running", "already_in_progress", "hub_slot_busy"]);
 
-export const PRODUCTS = ["hub", "motor-node", "valve", "filter-backwash", "butterfly-valve"];
+export const PRODUCTS = OTA_PRODUCTS;
 export const isNodeProduct = (p) => PRODUCTS.includes(p) && p !== "hub";
-const PRODUCT_NAMES = { "motor-node": "motor node", valve: "valve unit", "filter-backwash": "filter backwash node", "butterfly-valve": "butterfly valve node" };
 
 // Every image says which device it is for (FW_PRODUCT_MARKER in each repo's
 // config.h): "FARMBUDDIE-FW-PRODUCT=<product>;". The signature only proves
@@ -337,10 +337,13 @@ export function createOtaModule({ store, publish, listFleet, publicBaseUrl, publ
     }
     const chip = imageChip(data);
     if (product === "hub" && !CHIP_NAMES[chip]) return res.status(400).json({ error: `Built for a chip no hub has (chip id ${chip})` });
-    const board = product === "hub" ? imageBoard(data) : null;
-    if (product === "hub" && !board) {
+    const board = imageBoard(data);
+    if (!board) {
       return res.status(400).json({ error: `This image's board label (${boardLabels(data).join(", ") || "none"}) doesn't match its chip - rebuild it` });
     }
+    // Only motor units and the hub come in V2/V3 (ESP32-S3) - see otaTargets.js.
+    const boardProblem = imageBoardProblem(product, board);
+    if (boardProblem) return res.status(400).json({ error: boardProblem });
     // A node image is staged in the hub's spare app slot, so a V1 hub's limit applies.
     const max = maxFirmwareBytes(product, chip);
     if (data.length > max) return res.status(400).json({ error: `Firmware is ${data.length} bytes - more than the ${max}-byte app slot` });
@@ -403,46 +406,23 @@ export function createOtaModule({ store, publish, listFleet, publicBaseUrl, publ
         if (unknown.length) return res.status(400).json({ error: `Unknown farm(s): ${unknown.join(", ")}` });
         targets = ids.map((id) => byId.get(id));
       }
-      // A hub image runs on one board only (V1, V2 or V3) - not to hubs known
-      // to have another. "All" skips them (and so goes farm by farm instead of
-      // the broadcast every hub hears); picking one is an error.
-      let skipped = [];
-      if (!isNodeProduct(product)) {
-        const board = imageBoard(await store.getFirmwareData(sha256));
-        const otherBoard = (t) => boardChip(t.board) !== null && t.board !== board;
-        skipped = targets.filter(otherBoard);
-        if (skipped.length && !all) {
-          return res.status(400).json({
-            error: `Farm(s) ${skipped.map((t) => t.farmId).join(", ")} have a ${BOARD_NAMES[skipped[0].board]} hub - this image is for the ${BOARD_NAMES[board] || "other board"} - untick them`
-          });
-        }
-        targets = targets.filter((t) => !otherBoard(t));
+      // Which farms this image can go to - the same rule the page uses
+      // (otaTargets.js): a hub image only to hubs of its board; a node image
+      // only to farms with that kind of unit, on its board. "All" (hub
+      // images only) skips the rest - and so goes farm by farm instead of
+      // the broadcast every hub hears; a picked farm that can't take it is
+      // an error, never silently dropped.
+      const board = imageBoard(await store.getFirmwareData(sha256));
+      const bad = targets.map((t) => ({ t, c: farmTargetCheck(t, product, board) })).filter(({ c }) => !c.ok);
+      if (bad.length && !all) {
+        return res.status(400).json({
+          error: `This image can't go to ${bad.map(({ t, c }) => `farm ${t.farmId} (${c.why})`).join(", ")} - untick ${bad.length > 1 ? "them" : "it"}`
+        });
       }
+      const skipped = bad.map(({ t }) => t);
+      targets = targets.filter((t) => !skipped.includes(t));
       if (targets.length === 0) {
-        return res.status(400).json({ error: skipped.length ? "No farm has a hub for this image's board" : "No farms to update" });
-      }
-      // Motor units: V2 and V3 are both ESP32-S3, and a V2 unit on 1.0.7 or
-      // older doesn't check the board label itself - a V3 image would install
-      // and drive STOP on the wrong pin. Farms with a motor unit of the same
-      // chip but another board don't get the image.
-      if (product === "motor-node") {
-        const board = imageBoard(await store.getFirmwareData(sha256));
-        const clash = targets.filter((t) => (t.motorNodeBoards || []).some((b) =>
-          boardChip(b) !== null && boardChip(b) === boardChip(board) && b !== board));
-        if (clash.length) {
-          return res.status(400).json({
-            error: `Farm(s) ${clash.map((t) => t.farmId).join(", ")} have a motor unit on another board ` +
-              `(${[...new Set(clash.flatMap((t) => t.motorNodeBoards))].map((b) => BOARD_NAMES[b] || b).join(", ")}) - this image is for the ${BOARD_NAMES[board] || "other board"} - untick them`
-          });
-        }
-      }
-      // A node image only goes to farms that have that kind of unit -
-      // otherwise the hub downloads it, restarts and offers it to nobody.
-      if (isNodeProduct(product)) {
-        const without = targets.filter((t) => t.units && unitsForProduct(t.units, product) === 0).map((t) => t.farmId);
-        if (without.length) {
-          return res.status(400).json({ error: `Farm(s) ${without.join(", ")} have no ${PRODUCT_NAMES[product]} - untick them` });
-        }
+        return res.status(400).json({ error: skipped.length ? "No farm can take this image (board or unit kind)" : "No farms to update" });
       }
 
       const release = {

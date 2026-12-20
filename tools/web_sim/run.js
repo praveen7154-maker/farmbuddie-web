@@ -678,6 +678,116 @@ await run("11. Firmware OTA - sign, upload, release, history", async () => {
   fs.unlinkSync(pem);
 });
 
+// The OTA page's farm list for each kind of image, against farms set up like
+// the real fleet: the page must list exactly the farms the image fits, and
+// the server must refuse any other (one rule for both - otaTargets.js).
+await run("11b. Firmware OTA - which farms each image can go to (board, unit kind)", async () => {
+  const base = h.mem.raw(`farmers/${FARM1.id}`);
+  const now = { __ts: Date.now() - 60000 };
+  const farm = (key, uid, hubBoard, extra) => {
+    const d = JSON.parse(JSON.stringify(base));
+    delete d.pairedUnits; delete d.deviceStatus;
+    Object.assign(d, { name: `OTA Farm ${uid}`, farmBuddieId: `FBOTA${uid}`, controller: { ...base.controller, uniqueId: uid } });
+    d.deviceStatus = { nodeId: "MOTOR_1", lastSeen: now, health: { board: hubBoard, fw_version: "1.0.9" }, motor1: { state: 0 }, ...(extra.deviceStatus || {}) };
+    if (extra.pairedUnits) d.pairedUnits = extra.pairedUnits;
+    h.mem.put(`farmers/${key}`, d);
+  };
+  const motor = (board) => ({ deviceStatus: { motor1: { state: 0, motor_nodes: { 2: true } }, motor2: { state: 0, board } } });
+  // 9002 like farm 0002: V1 hub, V1 motor unit, a solenoid valve unit.
+  farm("ota9002", "9002", "v1", { ...motor("v1"), pairedUnits: { valves: { NODE_1: { unitLabel: "NODE_1", valveType: "solenoid" } } } });
+  // 9003 like farm 0003: V2 hub, V2 motor unit.
+  farm("ota9003", "9003", "v2-s3", motor("v2-s3"));
+  // 9004: V1 hub, a DC valve unit and a water level unit, no motor unit.
+  farm("ota9004", "9004", "v1", { pairedUnits: { valves: {
+    DC_1: { unitLabel: "DC_1", valveType: "dc_latching" }, LVL_1: { unitLabel: "LVL_1", valveType: "level" } } } });
+  // 9005: V3 hub, V3 motor unit.
+  farm("ota9005", "9005", "v3-s3", motor("v3-s3"));
+
+  const pub = process.env.WEB_SIM_OTA_PUBLIC_PEM;
+  const image = (product, chip, board) => {
+    const img = Buffer.alloc(8192, 0x11);
+    img[0] = 0xe9; img.writeUInt16LE(chip, 12);
+    Buffer.from(pub).copy(img, 200);
+    Buffer.from(`FARMBUDDIE-FW-PRODUCT=${product};`).copy(img, 6000);
+    if (board) Buffer.from(`FARMBUDDIE-FW-BOARD=${board};`).copy(img, 6100);
+    const f = path.join(OUT, `ota-${product}-${board || chip}.bin`);
+    fs.writeFileSync(f, img);
+    return f;
+  };
+  await go("/admin/ota.html");
+  await until(async () => (await page.$$("#farmBody .farmPick")).length > 0, 8000, "the farm list");
+  await page.fill("#farmSearch", "900");
+  const listed = async (product, bin) => {
+    await page.selectOption("#productInput", product);
+    await page.setInputFiles("#binInput", bin);
+    await page.waitForTimeout(400);
+    return (await page.$$eval("#farmBody .farmPick", (els) => els.map((e) => e.value))).sort().join(",");
+  };
+  const cases = [
+    ["motor-node", 9, "v2-s3", "9003"],
+    ["motor-node", 0, "v1", "9002"],
+    ["motor-node", 9, "v3-s3", "9005"],
+    ["valve", 0, null, "9002"],
+    ["dc-valve", 0, null, "9004"],
+    ["water-level", 0, null, "9004"],
+    ["hub", 0, "v1", "9002,9004"],
+    ["hub", 9, "v2-s3", "9003"],
+    ["hub", 9, "v3-s3", "9005"],
+    ["filter-backwash", 0, null, ""],
+    ["butterfly-valve", 0, null, ""]
+  ];
+  for (const [product, chip, board, want] of cases) {
+    const got = await listed(product, image(product, chip, board));
+    check(`${product} ${board || "V1"} image: the page lists farms [${want}]`, got === want, `listed [${got}]`);
+  }
+  // The Board column shows the motor units' board for a motor-node image.
+  await listed("motor-node", image("motor-node", 9, "v2-s3"));
+  const row = await page.$eval('#farmBody .farmPick[value="9003"]', (e) => e.closest("tr").innerText);
+  check("the Board column shows the motor unit's board (V2)", /V2 \(S3\)/.test(row) && (await page.textContent("#boardHead")) === "Unit board", row);
+  // A valve image built for the S3: no farm listed, and the page says why.
+  const s3valve = await listed("valve", image("valve", 9, null));
+  const text = await page.evaluate(() => document.body.innerText);
+  check("a valve image built for ESP32-S3 lists no farm and says why", s3valve === "" && /V1 \(ESP32\) only/.test(text), `listed [${s3valve}]`);
+
+  // Release the V2 motor-unit image to 9003 from the page: accepted.
+  const v2 = image("motor-node", 9, "v2-s3");
+  const pem = path.join(OUT, "sim-signing-key.pem");
+  fs.writeFileSync(pem, SIM_PRIV_PEM);
+  await listed("motor-node", v2);
+  await page.fill("#versionInput", "1.0.9");
+  await page.check('#farmBody .farmPick[value="9003"]');
+  await page.setInputFiles("#pemInput", pem);
+  await page.waitForTimeout(300);
+  const before = h.otaStore.releases.length;
+  await expecting([/dialog: confirm/], async () => {
+    await page.click("#releaseBtn");
+    await until(async () => h.otaStore.releases.length === before + 1, 10000, "release created");
+  });
+  const rel = h.otaStore.releases[before];
+  check("V2 motor-unit image released to farm 9003", rel?.release.product === "motor-node" && rel.targets.map((t) => t.farmId).join() === "9003",
+    JSON.stringify(rel?.targets || []));
+  // The same image sent straight to the server for 9002 (V1 units) and 9005 (V3 unit): refused.
+  const data = fs.readFileSync(v2);
+  const sha = crypto.createHash("sha256").update(data).digest("hex");
+  const direct = await expecting([/ota\/releases/, /status of 400/], () => page.evaluate(async ({ sha, size, priv, pub, farmIds }) => {
+    const { auth } = await import("/js/firebase-init.js");
+    const { BRIDGE_BASE_URL } = await import("/js/config.js");
+    const { loadSigningKey, signRelease } = await import("/js/ota-crypto.js");
+    const key = await loadSigningKey(priv, "");
+    const signature = await signRelease(key, pub, sha, size, "1.0.9", "motor-node");
+    const r = await fetch(`${BRIDGE_BASE_URL}/ota/releases`, {
+      method: "POST", headers: { Authorization: `Bearer ${await auth.currentUser.getIdToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sha256: sha, version: "1.0.9", product: "motor-node", signature, target: { farmIds } })
+    });
+    return [r.status, (await r.json()).error || ""];
+  }, { sha, size: data.length, priv: SIM_PRIV_PEM, pub, farmIds: ["9002", "9005"] }));
+  check("the server refuses the V2 image for 9002 (V1 units) and 9005 (V3 unit)",
+    direct[0] === 400 && /farm 9002 \(its motor units are V1\)/.test(direct[1]) && /farm 9005 \(has a V3 \(S3\) motor unit\)/.test(direct[1]), direct.join(" "));
+  check("nothing more was released", h.otaStore.releases.length === before + 1);
+  fs.unlinkSync(pem);
+  await page.fill("#farmSearch", "");
+});
+
 await run("12. Event Log - warranty card, records, serial", async () => {
   await go("/admin/event-log.html");
   await until(() => page.$('#farmSelect option[value="0001"]'), 8000, "farm 0001 in the list");

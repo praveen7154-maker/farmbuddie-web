@@ -37,6 +37,12 @@ export function rememberSensors(farmId, message) {
   else lastSensors.delete(farmId);
 }
 
+// The latest sensors snapshot's payload (fleetStatus.js counts the farm's
+// water level units from it - it isn't mirrored to Firestore).
+export function lastSensorsPayload(farmId) {
+  return lastSensors.get(farmId)?.payload || null;
+}
+
 // farmId -> a promise chain tail, so this farm's outgoing commands are
 // serialized with COMMAND_SPACING_MS between them regardless of which
 // WebSocket (which phone) they came from.

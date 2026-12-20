@@ -4,6 +4,9 @@ import { onAuthStateChanged, signOut }
 import { BRIDGE_BASE_URL } from "/js/config.js";
 import { sha256Hex, bytesInclude, loadSigningKey, signRelease } from "/js/ota-crypto.js";
 import { fmtDateTime } from "/js/time-format.js";
+// Which farms an image can go to - the same file as the server's
+// server/src/bridge/otaTargets.js (a test keeps the two identical).
+import { OTA_UNIT_KEY, OTA_UNIT_WORD, OTA_BOARD_SHORT, farmTargetCheck, unitBoards, imageBoardProblem } from "/js/ota-targets.js";
 
 // Admin > Firmware OTA. Server side: server/src/bridge/ota.js. The signing
 // key and its passphrase are only ever used in this page (ota-crypto.js).
@@ -59,8 +62,8 @@ const ERROR_TEXT = {
 };
 // How many units of the chosen kind a farm has (server: farmUnits.js);
 // null for a hub image - every farm has a hub.
-const UNIT_KEY = { "motor-node": "motorNodes", valve: "valves", "filter-backwash": "backwash", "butterfly-valve": "valves" };
-const UNIT_WORD = { "motor-node": ["motor node", "motor nodes"], valve: ["valve unit", "valve units"], "filter-backwash": ["backwash node", "backwash nodes"], "butterfly-valve": ["valve unit", "valve units"] };
+const UNIT_KEY = OTA_UNIT_KEY;
+const UNIT_WORD = OTA_UNIT_WORD;
 const unitCount = (f, p = product()) => (UNIT_KEY[p] ? Number(f.units?.[UNIT_KEY[p]] || 0) : null);
 // Which chip a hub image is built for (its header, bytes 12-13) and which
 // board each hub reports in its health - see imageChip()/boardChip() in the
@@ -70,7 +73,6 @@ const CHIP_TEXT = { [CHIP_ESP32]: "V1 board (ESP32)", [CHIP_ESP32S3]: "V2/V3 boa
 const BOARD_CHIP = { v1: CHIP_ESP32, "v2-s3": CHIP_ESP32S3, "v3-s3": CHIP_ESP32S3 };
 const BOARD_TEXT = { v1: "V1", "v2-s3": "V2 (S3)", "v3-s3": "V3 (S3)" };
 const BOARD_LONG = { v1: "V1 board (ESP32)", "v2-s3": "V2 board (ESP32-S3)", "v3-s3": "V3 board (ESP32-S3)" };
-const boardChipOf = (f) => (Object.prototype.hasOwnProperty.call(BOARD_CHIP, f.board) ? BOARD_CHIP[f.board] : null);
 const fileChipKnown = () => Boolean(fileInfo && CHIP_TEXT[fileInfo.chip] && fileInfo.board);
 // The board a hub image is for - see imageBoard() in the server's ota.js: its
 // "FARMBUDDIE-FW-BOARD=" label, or (older images, no label) V1 / V2 by chip.
@@ -80,17 +82,28 @@ function imageBoardOf(bytes, chip) {
   if (labels.length > 1) return null;
   return chip === CHIP_ESP32 ? "v1" : chip === CHIP_ESP32S3 ? "v2-s3" : null;
 }
-// A hub known to have another board than the chosen hub image (unknown: allowed).
-const otherBoard = (f) => !isNode() && fileChipKnown() && boardChipOf(f) !== null && f.board !== fileInfo.board;
-// A farm the chosen image can go to. An old server without units: all.
-const eligible = (f) => (!isNode() || !f.units || unitCount(f) > 0) && !otherBoard(f);
+// Can the chosen image go to this farm? Same rule as the server
+// (ota-targets.js): a hub image to hubs of its board only; a node image to
+// farms with that kind of unit on its board only. Before a file is chosen
+// only the unit kind counts.
+const targetCheck = (f) => (fileInfo?.board
+  ? farmTargetCheck(f, product(), fileInfo.board)
+  : { ok: !isNode() || !f.units || unitCount(f) > 0, why: null, note: null });
+const eligible = (f) => targetCheck(f).ok;
+// A hub known to have another board than the chosen hub image.
+const otherBoard = (f) => !isNode() && fileChipKnown() && !eligible(f);
+// The Board column: the hub's for a hub image, the units' for a node image.
+const boardText = (f) => {
+  if (!isNode()) return BOARD_TEXT[f.board] || "-";
+  const b = unitBoards(f, product());
+  return b.length ? b.map((x) => OTA_BOARD_SHORT[x]).join(" + ") : "Unknown";
+};
 // The app slot the image must fit: a V2 hub's is bigger. Node images are
 // staged in the hub's spare slot, so a V1 hub's size applies to them.
 const maxBytes = () => (!isNode() && fileInfo?.chip === CHIP_ESP32S3 && config?.maxFirmwareBytesS3) || config?.maxFirmwareBytes;
 const unitsText = (f) => {
   if (!f.units) return "-";
-  // One entry per count: solenoid and butterfly valve units share the
-  // "valves" count (the hub can't tell them apart), so it's listed once.
+  // One entry per kind of unit.
   const seen = new Set();
   const parts = Object.entries(UNIT_KEY).filter(([, k]) => !seen.has(k) && seen.add(k))
     .map(([p, k]) => [p, Number(f.units[k] || 0)]).filter(([, n]) => n > 0)
@@ -115,7 +128,7 @@ function productLabels(bytes, prefixText = "FARMBUDDIE-FW-PRODUCT=") {
   }
   return [...found];
 }
-const PRODUCT_TEXT = { hub: "Hub / Master Motor", "motor-node": "Motor Node", valve: "Valve Node", "filter-backwash": "Filter Backwash Node", "butterfly-valve": "Butterfly Valve Node" };
+const PRODUCT_TEXT = { hub: "Hub / Master Motor", "motor-node": "Motor Node", valve: "Valve Node", "filter-backwash": "Filter Backwash Node", "butterfly-valve": "Butterfly Valve Node", "dc-valve": "DC Valve Node", "water-level": "Water Level Node" };
 const NODE_STATE_TEXT = {
   receiving: "Receiving", installed: "Installed - waiting", validated: "Updated", current: "Already on it",
   failed: "Failed", rolled_back: "Rolled back", not_reporting: "Not reached",
@@ -245,6 +258,7 @@ function fileProblems() {
   const lp = labelProblem();
   if (lp) p.push(lp);
   if (!isNode() && fileInfo.isEsp && !fileChipKnown()) p.push(boardCheckText());
+  if (isNode() && fileInfo.isEsp && imageBoardProblem(product(), fileInfo.board)) p.push(imageBoardProblem(product(), fileInfo.board));
   if (config && fileInfo.size > maxBytes()) p.push(`Too big for the hub (${fileInfo.size} > ${maxBytes()} bytes)`);
   if (!fileInfo.hasKey) p.push("Doesn't contain the fleet's OTA public key - rebuild from the current repo");
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(versionValue())) p.push("Enter the version (same as FIRMWARE_VERSION in config.h)");
@@ -268,7 +282,7 @@ function renderChecks() {
     [fileInfo.isEsp, fileInfo.isEsp ? "ESP32 firmware image" : "Not an ESP32 firmware image"],
     [!labelProblem(), labelProblem() || `${PRODUCT_TEXT[product()]} firmware - matches the type above`],
     [fileInfo.hasKey, fileInfo.hasKey ? "Contains the fleet's OTA public key" : "Does NOT contain the fleet's OTA public key - devices would refuse later updates"],
-    ...(isNode() || !fileInfo.isEsp ? [] : [[fileChipKnown(), boardCheckText()]]),
+    ...(!fileInfo.isEsp ? [] : isNode() ? [[!imageBoardProblem(product(), fileInfo.board), nodeBoardText()]] : [[fileChipKnown(), boardCheckText()]]),
     [!config || fileInfo.size <= maxBytes(), "Fits the hub's app slot"]
   ];
   ul.innerHTML = items.map(([ok, text]) => `<li class="${ok ? "ok" : "bad"}">${text}</li>`).join("");
@@ -280,6 +294,17 @@ function boardCheckText() {
   const other = farms.filter(otherBoard).length;
   return `Built for the ${BOARD_LONG[fileInfo.board]}` +
     (other ? ` - ${other} hub${other > 1 ? "s" : ""} with the other board ${other > 1 ? "are" : "is"} left out` : "");
+}
+
+// A node image's board and how many farms with that kind of unit can't
+// take it (their units are another board).
+function nodeBoardText() {
+  const bad = imageBoardProblem(product(), fileInfo.board);
+  if (bad) return bad;
+  const withUnits = (config?.farms || []).filter((f) => !f.units || unitCount(f) > 0);
+  const other = withUnits.filter((f) => !eligible(f)).length;
+  return `Built for the ${BOARD_LONG[fileInfo.board]}` +
+    (other ? ` - ${other} farm${other > 1 ? "s" : ""} with ${UNIT_WORD[product()][1]} on another board ${other > 1 ? "are" : "is"} left out` : "");
 }
 
 // ---------------- 2. targets ----------------
@@ -327,6 +352,7 @@ function renderFarms() {
   farmPage = Math.min(Math.max(1, farmPage), totalPages);
   const shown = farms.slice((farmPage - 1) * PAGE_SIZE, farmPage * PAGE_SIZE);
   const disabled = mode() === "all" ? "disabled" : "";
+  $("boardHead").textContent = isNode() ? "Unit board" : "Hub board";
   $("farmBody").innerHTML = shown.length ? shown.map((f) => `
     <tr>
       <td><input type="checkbox" class="farmPick" value="${esc(f.farmId)}" ${selectedFarms.has(f.farmId) ? "checked" : ""} ${disabled}></td>
@@ -334,9 +360,12 @@ function renderFarms() {
       <td>${esc(f.farmerName || "-")}</td>
       <td><span class="vps-dot ${f.online ? "ok" : "down"}"></span> ${f.online ? "Online" : "Offline"}</td>
       <td>${esc(f.fwVersion || "-")}</td>
-      <td>${esc(BOARD_TEXT[f.board] || "-")}</td>
+      <td>${esc(boardText(f))}${targetCheck(f).note ? `<br><small class="ota-muted">${esc(targetCheck(f).note)}</small>` : ""}</td>
       <td>${esc(unitsText(f))}</td>
     </tr>`).join("") : `<tr><td colspan="7">${!config?.farms?.length ? "No farms with a controller"
+      : isNode() && fileInfo?.board && imageBoardProblem(product(), fileInfo.board) ? imageBoardProblem(product(), fileInfo.board)
+      : isNode() && fileInfo?.board && config.farms.some((f) => !f.units || unitCount(f) > 0) && !config.farms.some(eligible)
+        ? `No farm has a ${UNIT_WORD[product()][0]} on the ${BOARD_LONG[fileInfo.board]}`
       : isNode() && !config.farms.some(eligible) ? `No farm has a ${UNIT_WORD[product()][0]} paired`
       : !config.farms.some(eligible) ? `No farm has a hub with the ${BOARD_LONG[fileInfo.board]}`
       : "No farm matches the filters"}</td></tr>`;
@@ -347,7 +376,7 @@ function renderFarms() {
   $("selectAll").title = `Select all ${farms.length} farm${farms.length === 1 ? "" : "s"} matching the filters`;
   const pool = (config?.farms || []).filter(eligible).length;
   $("farmCount").textContent = isNode()
-    ? `${farms.length} of ${pool} farms with a ${UNIT_WORD[product()][0]} shown`
+    ? `${farms.length} of ${pool} farms with a ${UNIT_WORD[product()][0]}${fileInfo?.board ? ` on the ${BOARD_TEXT[fileInfo.board]} board` : ""} shown`
     : pool < (config?.farms?.length || 0)
       ? `${farms.length} of ${pool} farms with a ${BOARD_LONG[fileInfo.board]} hub shown`
       : `${farms.length} of ${config?.farms?.length || 0} farms shown`;

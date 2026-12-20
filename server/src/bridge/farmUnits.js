@@ -1,5 +1,6 @@
 // Which kinds of node a farm has - for the OTA page, so a motor-node /
-// valve / filter-backwash image is only offered to (and only sent to) farms
+// valve / butterfly / filter-backwash / DC valve / water level image is only
+// offered to (and only sent to) farms
 // that actually have that kind of unit.
 //
 // Two sources, either one is enough:
@@ -25,6 +26,14 @@ function livePaired(paired, kind, labelKey) {
   });
 }
 
+// Unit kinds. The app stores each valve-family unit's kind as valveType
+// (Irrigo UnitKinds.kt: "solenoid", "butterfly", "dc_latching", "level";
+// none on units paired before kinds - solenoid). The hub's valves/sensors
+// units say it as "k" (master 1.0.4+: "solenoid", "butterfly", "dc",
+// "backwash", "level"; none on older hubs).
+const PAIRED_KIND = { butterfly: "butterflyValves", dc_latching: "dcValves", level: "levels" };
+const LIVE_KIND = { butterfly: "butterflyValves", dc: "dcValves", level: "levels", backwash: "backwash", solenoid: "valves" };
+
 export function farmUnitCounts(farmer) {
   const paired = farmer?.pairedUnits || {};
   const status = farmer?.deviceStatus || {};
@@ -35,15 +44,35 @@ export function farmUnitCounts(farmer) {
     ? Object.keys(motor1.motor_nodes).length
     : (typeof motor1.motor2_online === "boolean" ? 1 : 0);
 
-  const pairedValveUnits = livePaired(paired, "valves", "unitLabel");
-  const pairedBackwash = pairedValveUnits.filter((u) => u && u.hasPressureSensors === true).length;
-  const pairedValves = pairedValveUnits.length - pairedBackwash;
-  const liveUnits = Array.isArray(status.valves?.units) ? status.valves.units.length : 0;
+  // Paired in the app, by kind.
+  const p = { valves: 0, butterflyValves: 0, dcValves: 0, levels: 0, backwash: 0 };
+  for (const u of livePaired(paired, "valves", "unitLabel")) {
+    if (u && u.hasPressureSensors === true) p.backwash++;
+    else p[PAIRED_KIND[u?.valveType] || "valves"]++;
+  }
+  // What the hub reports, by kind; units without a kind (older hub) apart.
+  const l = { valves: 0, butterflyValves: 0, dcValves: 0, levels: 0, backwash: 0 };
+  let liveNoKind = 0;
+  const liveUnits = [
+    ...(Array.isArray(status.valves?.units) ? status.valves.units : []),
+    ...(Array.isArray(status.sensors?.units) ? status.sensors.units : [])
+  ];
+  for (const u of liveUnits) {
+    const key = LIVE_KIND[u?.k];
+    if (key) l[key]++;
+    else liveNoKind++;
+  }
+  // A unit without a kind is a solenoid valve unit - unless the app paired a
+  // backwash node (the hub's list doesn't tell them apart then).
+  const liveValves = l.valves + Math.max(liveNoKind - p.backwash, 0);
 
   return {
     motorNodes: Math.max(pairedMotor, reportedMotor),
-    valves: Math.max(pairedValves, liveUnits - pairedBackwash, 0),
-    backwash: Math.max(pairedBackwash, motor1.backwash?.pressure_data_online === true ? 1 : 0)
+    valves: Math.max(p.valves, liveValves),
+    butterflyValves: Math.max(p.butterflyValves, l.butterflyValves),
+    dcValves: Math.max(p.dcValves, l.dcValves),
+    levels: Math.max(p.levels, l.levels),
+    backwash: Math.max(p.backwash, l.backwash, motor1.backwash?.pressure_data_online === true ? 1 : 0)
   };
 }
 
@@ -68,12 +97,26 @@ export function farmMotorNodeLabels(farmer, liveMotor1 = null) {
 
 // The count that matters for an OTA product (null = the hub itself).
 export function unitsForProduct(units, product) {
-  if (product === "motor-node") return units?.motorNodes || 0;
-  if (product === "valve") return units?.valves || 0;
-  // Butterfly valve nodes are valve units on the farm (the hub can't tell
-  // the two kinds apart in its unit count) - a solenoid unit ignores an
-  // image for another product.
-  if (product === "butterfly-valve") return units?.valves || 0;
-  if (product === "filter-backwash") return units?.backwash || 0;
-  return null;
+  const key = { "motor-node": "motorNodes", valve: "valves", "butterfly-valve": "butterflyValves",
+    "filter-backwash": "backwash", "dc-valve": "dcValves", "water-level": "levels" }[product];
+  return key ? units?.[key] || 0 : null;
+}
+
+// One farm as the OTA page and release check see it (ota.js listFleet),
+// from a getFleetStatus() entry. motorNodeBoards: each motor unit's board
+// from its own status ("v1" | "v2-s3" | "v3-s3") - otaTargets.js.
+export function otaFleetEntry(f) {
+  return {
+    farmId: f.farmId,
+    nodeId: f.nodeId || "MOTOR_1",
+    farmerName: f.farmerName,
+    online: f.online,
+    fwVersion: f.deviceStatus?.health?.fw_version || null,
+    board: f.deviceStatus?.health?.board || null,   // "v1" | "v2-s3" | "v3-s3" - see ota.js boardChip()
+    units: f.units,
+    motorNodeLabels: f.motorNodeLabels || [],
+    motorNodeBoards: [...new Set(Object.entries(f.deviceStatus || {})
+      .filter(([k, v]) => /^motor([2-9]|\d{2,})$/.test(k) && v && typeof v.board === "string")
+      .map(([, v]) => v.board))]
+  };
 }

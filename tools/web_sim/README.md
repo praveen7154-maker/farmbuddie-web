@@ -46,6 +46,10 @@ WEB_SIM_ONLY=16 WEB_SIM_PG=... bash tools/web_sim/run.sh     # only phase 16 (qu
 9. Dashboard counts, app access (phone authorization) per farm
 10. Analytics and device view: live status, remote Motor ON
 11. Firmware OTA: sign in the browser, upload, release, progress, a wrong key refused
+11b. Firmware OTA targets: farms set up like the fleet (V1 hub + V1 motor unit + valve; V2 hub + V2 motor unit;
+    DC valve + water level; V3) - each image type lists only the farms it fits (motor unit board, unit kind, hub
+    board), an ESP32-S3 valve image lists none, a release from the page is accepted and the server refuses the
+    farms the page left out
 12. Event Log: warranty card, 60 records paged from the hub, write-once serial
 13. Message Broadcast
 14. VPS status, Module Pricing (loads), Ctrl+K search, theme, sign out

@@ -78,6 +78,8 @@
         <option value="valve">Valve Node Firmware</option>
         <option value="butterfly-valve">Butterfly Valve Node Firmware</option>
         <option value="filter-backwash">Filter Backwash Node Firmware</option>
+        <option value="dc-valve">DC Valve Node Firmware</option>
+        <option value="water-level">Water Level Node Firmware</option>
       </select>
     </label>
     <label class="ota-field">
@@ -122,7 +124,7 @@
     <table class="fb-table">
       <thead>
         <tr><th class="ota-check-col"><input type="checkbox" id="selectAll" title="Select all shown"></th>
-          <th>Farm ID</th><th>Farmer</th><th>Online</th><th>Hub firmware</th><th>Board</th><th>Units</th></tr>
+          <th>Farm ID</th><th>Farmer</th><th>Online</th><th>Hub firmware</th><th id="boardHead">Hub board</th><th>Units</th></tr>
       </thead>
       <tbody id="farmBody"><tr><td colspan="7">Loading…</td></tr></tbody>
     </table>
@@ -208,6 +210,8 @@
         <option value="valve">Valve Node</option>
         <option value="butterfly-valve">Butterfly Valve Node</option>
         <option value="filter-backwash">Filter Backwash Node</option>
+        <option value="dc-valve">DC Valve Node</option>
+        <option value="water-level">Water Level Node</option>
       </select>
     </label>
     <input type="search" id="historySearch" class="ota-search" placeholder="Search # / version / farm ID / sent by">

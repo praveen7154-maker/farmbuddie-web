@@ -51,7 +51,7 @@ export async function startHarness({ port = 0 } = {}) {
   const { createAnnouncementsModule } = await import(server("src/bridge/announcements.js"));
   const { createPricingModule } = await import(server("src/bridge/pricing.js"));
   const { requireAdmin, isAdmin, requireAdminOrOnboarding } = await import(server("src/adminAuth.js"));
-  const { farmUnitCounts } = await import(server("src/bridge/farmUnits.js"));
+  const { farmUnitCounts, otaFleetEntry } = await import(server("src/bridge/farmUnits.js"));
   const { MOTOR_NUMBERS } = await import(server("src/bridge/motorNumbers.js"));
   const ADMIN_FB = here("harness-admin.js");
   const pf = await import(gen("src/bridge/productionFirebase.js", { "firebase-admin/firestore": ADMIN_FB, "../firebaseAdmin.js": ADMIN_FB }));
@@ -95,10 +95,7 @@ export async function startHarness({ port = 0 } = {}) {
   const ota = createOtaModule({
     store: otaStore,
     publish: async (topic, payload) => { log.published.push({ topic, payload }); },
-    listFleet: async () => (await fleet()).map((f) => ({
-      farmId: f.farmId, nodeId: f.nodeId, farmerName: f.farmerName, online: f.online,
-      fwVersion: f.deviceStatus?.health?.fw_version || null, board: f.deviceStatus?.health?.board || null, units: f.units
-    })),
+    listFleet: async () => (await fleet()).map(otaFleetEntry),   // as server.js
     publicBaseUrl: process.env.OTA_PUBLIC_BASE_URL,
     publicKeyPem: process.env.WEB_SIM_OTA_PUBLIC_PEM || undefined
   });
