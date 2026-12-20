@@ -633,6 +633,77 @@ await run("10. Analytics and device view - live status, remote command", async (
   await leakCheck("refreshing the device status", async () => { await page.click("#ctlGetStatus").catch(() => {}); await page.waitForTimeout(150); }, 4);
 });
 
+// Restart from the device view (as the Irrigo app's Maintenance > Restart):
+// the "reboot" command goes to the chosen motor's topic, the ack is waited
+// for, and the page then waits for the controller's first report from after
+// the restart. A simulated device answers.
+await run("10b. Device view - restart a motor's controller, with ack and back-online check", async () => {
+  const rec = h.mem.raw(`farmers/${FARM1.id}`);
+  rec.deviceStatus.motor1.motor_nodes = { 2: true };
+  rec.deviceStatus.motor2 = { state: 0, board: "v1", v: { r: 230, y: 231, b: 229 }, i: { r: 0, y: 0, b: 0 }, ts: Math.floor(Date.now() / 1000) - 60 };
+  h.mem.put(`farmers/${FARM1.id}`, rec);
+  // How the device answers each restart: "ack" (ack, then back), "noack"
+  // (restarts before the ack gets out, then back), "offline" (the master
+  // unit answers for a motor unit it can't reach).
+  let behaviour = "ack";
+  h.device.onCommand = (b, add) => {
+    if (b.cmd !== "reboot") return;
+    const resp = `motor${b.motorNum}_response`;
+    const back = Number(b.motorNum) === 1 ? "health_health" : `motor${b.motorNum}_status`;
+    if (behaviour === "offline") { add(resp, { cmd: "reboot", id: b.id, ok: false, error: "motor_node_no_ack" }, 800); return; }
+    // Before the restart: the status sent with the ack (old uptime) - must not count as "back".
+    add(back, { device_uptime_sec: 86400, state: 0 }, 600);
+    if (behaviour === "ack") add(resp, { cmd: "reboot", id: b.id, ok: true }, 500);
+    add(back, { device_uptime_sec: 2, state: 0 }, 6000);
+  };
+  await go(`/admin/device-view.html?id=${FARM1.id}`);
+  await until(() => page.$('#ctlMotorSelect option[value="2"]'), 8000, "Motor 2 in the motor list");
+  const note = () => page.textContent("#controlNote");
+  const restart = async (motor) => {
+    await page.selectOption("#ctlMotorSelect", String(motor));
+    const before = h.log.commands.length;
+    await expecting([/dialog: confirm: Restart/], () => page.click("#ctlRestart"));
+    return h.log.commands.slice(before).find((c) => c.cmd === "reboot");
+  };
+
+  // Motor 1 (the master unit): acked, then its health from after the restart.
+  let asked = "";
+  page.once("dialog", (d) => { asked = d.message(); });
+  const c1 = await restart(1);
+  check("Motor 1's confirm says it restarts the master unit", /Restart the master unit/.test(asked), asked.slice(0, 80));
+  check("Restart sends reboot to Motor 1's topic", c1 && Number(c1.motorNum) === 1 && c1.farmId === "0001" && c1.id, JSON.stringify(c1 || {}));
+  await until(async () => /restarting - back online/.test(await note()), 8000, "the ack");
+  check("the master unit's ack is shown (restarting)", true, await note());
+  check("the button is off while it waits", await page.$eval("#ctlRestart", (b) => b.disabled));
+  await until(async () => /restarted and is back online/.test(await note()), 20000, "back online");
+  check("Motor 1 back online after the restart - not fooled by the report sent before it", true, await note());
+
+  // Motor 2: the unit restarts before its ack gets out - "sent", then back.
+  behaviour = "noack";
+  const c2 = await restart(2);
+  check("Restart sends reboot to Motor 2's topic", c2 && Number(c2.motorNum) === 2, JSON.stringify(c2 || {}));
+  await until(async () => /restart sent - no reply/.test(await note()), 20000, "the no-ack message");
+  check("no ack is not shown as an error (as the app)", !(await page.$eval("#controlNote", (e) => e.className.includes("error"))), await note());
+  await until(async () => /Motor 2 restarted and is back online/.test(await note()), 20000, "Motor 2 back");
+  check("Motor 2 back online after the restart", true, await note());
+
+  // Motor 2's unit unreachable: the master unit says so - an error, no wait.
+  behaviour = "offline";
+  await restart(2);
+  await until(async () => /didn't restart/.test(await note()), 10000, "the refusal");
+  check("an unreachable motor unit is reported as an error", /didn't answer the master unit/.test(await note()) &&
+    await page.$eval("#controlNote", (e) => e.className.includes("error")), await note());
+
+  // Cancel in the confirm box: nothing sent.
+  await page.evaluate(() => { window.__confirm = window.confirm; window.confirm = () => false; });
+  const before = h.log.commands.length;
+  await page.click("#ctlRestart");
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { window.confirm = window.__confirm; });
+  check("cancelling the confirm sends nothing", !h.log.commands.slice(before).some((c) => c.cmd === "reboot"));
+  h.device.onCommand = null;
+});
+
 await run("11. Firmware OTA - sign, upload, release, history", async () => {
   await go("/admin/ota.html");
   await until(async () => (await page.$$("#farmBody .farmPick")).length > 0, 8000, "the farm list");

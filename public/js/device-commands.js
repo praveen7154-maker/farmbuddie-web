@@ -141,3 +141,31 @@ export async function sendCommandAwaitAck(auth, { farmId, nodeId, motorNum, cmd,
 
   throw new Error("No reply from the device - it may be offline. Check the device before retrying.");
 }
+
+/**
+ * After a restart command: waits for the controller's first report from
+ * after the restart - a report whose own uptime (device_uptime_sec) began
+ * after `sentAt`. Motor 1 (the master unit): its health report, sent as
+ * soon as it is back on GSM/MQTT; a motor unit: its status. Returns
+ * { payload, at } or null if none came within maxWaitMs.
+ */
+export async function awaitRestartedReport(auth, { farmId, motorNum, sentAt, maxWaitMs = 120000, pollIntervalMs = 4000 }) {
+  const eventType = Number(motorNum) === 1 ? "health_health" : `motor${motorNum}_status`;
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, pollIntervalMs));
+    let events;
+    try { events = await fetchDeviceEvents(auth, farmId, Date.now() - sentAt + 60000); } catch { continue; }
+    for (const e of events) {
+      const p = e.payload;
+      if (e.event_type !== eventType || !p || typeof p !== "object" || p.event !== undefined) continue;
+      const at = new Date(e.recorded_at).getTime();
+      const up = Number(p.device_uptime_sec);
+      // Booted after the command (2 s slack for the ack gap / clock skew).
+      if (Number.isFinite(up) && at > sentAt && at - up * 1000 >= sentAt - 2000) return { payload: p, at };
+      // Firmware without the uptime field: a report well after the restart.
+      if (!Number.isFinite(up) && at > sentAt + 15000) return { payload: p, at };
+    }
+  }
+  return null;
+}

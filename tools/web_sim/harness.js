@@ -204,14 +204,26 @@ while [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; head -c 2000000 /dev/
     if (!isAdmin(req.decodedToken)) return res.status(403).json({ error: "Admin identity required" });
     res.json({ farms: await fleet() });
   });
+  // A device answering commands (acks, reports), when a phase sets one:
+  // device.onCommand(body, addEvent) - addEvent(eventType, payload, delayMs)
+  // stores a device_events row for /telemetry, as the bridge would.
+  const deviceEvents = [];
+  const device = { onCommand: null };
+  const addEvent = (farmId, eventType, payload, delayMs = 0) => setTimeout(() =>
+    deviceEvents.push({ farm_id: farmId, event_type: eventType, payload, recorded_at: new Date().toISOString() }), delayMs);
   bridge.post("/command/device", (req, res) => {
     if (!isAdmin(req.decodedToken)) return res.status(403).json({ error: "Admin identity required" });
     log.commands.push({ ...req.body, via: "command/device" });
+    device.onCommand?.(req.body, (type, payload, delayMs) => addEvent(req.body.farmId, type, payload, delayMs));
     res.json({ ok: true, topic: `farm/${req.body.farmId}/${req.body.nodeId}/motor/${req.body.motorNum}/cmd` });
   });
   bridge.get("/firmware/latest", async (_req, res) => res.json(await otaStore.latestReleaseVersions()));
   // Postgres event history for a farm (device view charts): none recorded here.
-  bridge.get("/telemetry/:farmId", (req, res) => res.json({ farmId: req.params.farmId, since: req.query.since || null, events: [] }));
+  bridge.get("/telemetry/:farmId", (req, res) => {
+    const since = req.query.since ? new Date(req.query.since).getTime() : 0;
+    const events = deviceEvents.filter((e) => e.farm_id === req.params.farmId && new Date(e.recorded_at).getTime() >= since);
+    res.json({ farmId: req.params.farmId, since: req.query.since || null, events });
+  });
   bridge.use((req, res) => { log.serverErrors.push(`404 bridge ${req.method} ${req.path}`); res.status(404).json({ error: "Not found (not simulated)" }); });
   bridge.use((err, req, res, _next) => { log.serverErrors.push(`500 bridge ${req.method} ${req.path}: ${err.message}`); res.status(500).json({ error: err.message }); });
 
@@ -267,7 +279,7 @@ while [ $# -gt 0 ]; do if [ "$1" = "--file" ]; then shift; head -c 2000000 /dev/
   await new Promise((r) => httpServer.listen(port, "127.0.0.1", r));
   const url = `http://127.0.0.1:${httpServer.address().port}`;
   return {
-    url, mem, db, log, prodStore, otaStore, ota, production, users, pricingDb: pgPool,
+    url, mem, db, log, prodStore, otaStore, ota, production, users, pricingDb: pgPool, device, deviceEvents,
     close: async () => { await new Promise((r) => httpServer.close(r)); await pgPool?.end(); }
   };
 }

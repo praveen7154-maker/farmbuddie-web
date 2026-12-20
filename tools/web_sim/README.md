@@ -45,6 +45,8 @@ WEB_SIM_ONLY=16 WEB_SIM_PG=... bash tools/web_sim/run.sh     # only phase 16 (qu
 8. MCU / Controller Database
 9. Dashboard counts, app access (phone authorization) per farm
 10. Analytics and device view: live status, remote Motor ON
+10b. Device view Restart: Motor 1 (master unit) and Motor 2 - reboot to that motor's topic, ack shown, back online
+    only on a report from after the restart; no ack = "sent" (not an error); unreachable unit = error; cancel sends nothing
 11. Firmware OTA: sign in the browser, upload, release, progress, a wrong key refused
 11b. Firmware OTA targets: farms set up like the fleet (V1 hub + V1 motor unit + valve; V2 hub + V2 motor unit;
     DC valve + water level; V3) - each image type lists only the farms it fits (motor unit board, unit kind, hub

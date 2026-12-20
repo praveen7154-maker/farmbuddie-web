@@ -15,7 +15,7 @@
  * Each phase is pushed on its own - set_vi_calibration keeps every field
  * it isn't given. */
 
-import { sendDeviceCommand, sendCommandAwaitAck, fetchConfigReadback, fetchFreshStatus } from "/js/device-commands.js";
+import { sendDeviceCommand, sendCommandAwaitAck, fetchConfigReadback, fetchFreshStatus, awaitRestartedReport } from "/js/device-commands.js";
 import { motorNodeFlags } from "/js/device-status-render.js";
 import { fmtTime } from "/js/time-format.js";
 
@@ -83,6 +83,61 @@ async function runCommand(cmd, extraParams = {}, { confirmMessage } = {}) {
   } catch (err) {
     console.error(`Command ${cmd} failed:`, err);
     setNote("controlNote", err.message, "error");
+  }
+}
+
+/* Restart this motor's controller - Motor 1: the master unit; Motor 2-4:
+ * that motor unit. Same command, wording and ack handling as the Irrigo
+ * app's Maintenance > Restart: the controller acks BEFORE it restarts (a
+ * short gap), which over GSM doesn't always win the race - so no ack is
+ * "sent", not a failure. Then the page waits for the controller's first
+ * report after the restart (its uptime started after the command) and
+ * says it's back - or that it hasn't come back yet. */
+let restarting = false;
+async function restartController() {
+  if (!farm || restarting) return;
+  const n = Number(motorNum);
+  const what = n === 1 ? "the master unit (Motor 1 - the whole controller, GSM link and all motor units' link drop for about a minute)"
+    : `Motor ${n}'s controller (its motor unit)`;
+  if (!confirm(`Restart ${what}?\n\nIf the motor is running, it will KEEP RUNNING through the restart - the starter holds itself on. ` +
+    `But dry-run, overload and voltage protection are off for about 15-30 seconds while the controller restarts, with nothing watching the motor.\n\n` +
+    `Only restart if that is safe right now.`)) return;
+  restarting = true;
+  const btn = $("ctlRestart");
+  if (btn) btn.disabled = true;
+  const sentAt = Date.now();
+  setNote("controlNote", `Restarting Motor ${n}…`);
+  try {
+    let acked = false;
+    try {
+      const ack = await sendCommandAwaitAck(auth, { ...target(), cmd: "reboot", maxWaitMs: 12000 });
+      if (!ack.ok) {
+        const why = ack.error === "motor_node_no_ack" ? "its motor unit didn't answer the master unit - it may be offline or out of range" : ack.error || "unknown error";
+        setNote("controlNote", `Motor ${n} didn't restart: ${why}`, "error");
+        return;
+      }
+      acked = true;
+    } catch (err) {
+      // Only "no ack in time" is expected here; a send that failed is an error.
+      if (!/^No reply from the device/.test(err.message)) throw err;
+    }
+    setNote("controlNote", acked
+      ? `Motor ${n}: restarting - back online in about 15-30 seconds${n === 1 ? " (GSM: up to 2 minutes)" : ""}. Waiting for it…`
+      : `Motor ${n}: restart sent - no reply before it restarted (normal over GSM). Waiting for it to come back…`, "success");
+    const back = await awaitRestartedReport(auth, { farmId: target().farmId, motorNum: n, sentAt, maxWaitMs: n === 1 ? 180000 : 120000 });
+    if (back) {
+      setNote("controlNote", `Motor ${n} restarted and is back online (${Math.round((back.at - sentAt) / 1000)} s).`, "success");
+    } else {
+      setNote("controlNote", acked
+        ? `Motor ${n} acknowledged the restart but hasn't reported back yet - check it in a few minutes.`
+        : `No reply from Motor ${n} and no report since - it may be offline. Check the device before retrying.`, "error");
+    }
+  } catch (err) {
+    console.error("Restart failed:", err);
+    setNote("controlNote", `Couldn't send the restart - ${err.message}`, "error");
+  } finally {
+    restarting = false;
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -450,6 +505,7 @@ export function initDeviceControl(firebaseAuth) {
   on("ctlLightOn", () => runCommand("light_on"));
   on("ctlLightOff", () => runCommand("light_off"));
   on("ctlClearFault", () => runCommand("clear_fault"));
+  on("ctlRestart", restartController);
   on("ctlMotorOn", () => runCommand("motor_on", { use_valve: false }, { confirmMessage: "Start this motor remotely now?" }));
   on("ctlMotorOff", () => runCommand("motor_off", {}, { confirmMessage: "Stop this motor remotely now?" }));
   on("ctlEmergencyStop", () => runCommand("emergency_stop", { fault: 0 }, {
