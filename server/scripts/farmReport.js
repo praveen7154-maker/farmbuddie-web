@@ -16,6 +16,11 @@ import { pool } from "../src/bridge/postgres.js";
 import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failureLog.js";
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 
+// A LoRa signal: from -15 dBm up the receiver is at the top of its scale
+// (units a few feet apart at full power read about -1 dBm) - said as such,
+// not as a number that looks like a fault. Same rule as the app's LoraSignal.
+const loraDbm = (dbm) => (dbm != null && dbm !== 0 && dbm >= -15 ? `${dbm} dBm (very strong - units very close)` : `${dbm} dBm`);
+
 const args = process.argv.slice(2);
 const farmId = args.find((a) => /^\d{1,6}$/.test(a));
 const daysArg = args.indexOf("--days");
@@ -298,7 +303,7 @@ async function main() {
       }
       for (const [k, n] of Object.entries(m.motor_nodes || {})) {
         console.log(`  motor ${k} (hub)    ${n.online ? "online" : "OFFLINE"}, heard ${Number.isFinite(n.seen_s) && n.seen_s >= 0 && n.seen_s < 4000000000 ? `${n.seen_s} s ago` : "never (since hub boot)"}, ` +
-          `went offline ${n.offline_n} time(s) since hub boot, rssi ${n.rssi}, ${n.link}`);
+          `went offline ${n.offline_n} time(s) since hub boot, rssi ${n.link === "lora" ? loraDbm(n.rssi) : n.rssi}, ${n.link}`);
       }
     } else {
       console.log("  mesh              off (no motor / valve units on this farm) - or hub firmware older than this report");
@@ -307,7 +312,7 @@ async function main() {
       const l = h.lora;
       console.log(`  lora              ${l.kbps ?? "-"} kbps, channel ${l.ch ?? "-"}, module ${l.cfg ?? "-"}${l.changing ? ", SPEED CHANGE UNDER WAY" : ""}${l.change ? ` - last change: ${l.change}` : ""}`);
       for (const u of l.units || []) {
-        console.log(`  lora ${String(u.u).padEnd(12)} ${u.dbm != null ? `${u.dbm} dBm` : "signal -"}, heard ${u.seen_s ?? "-"} s ago${u.lr === false ? ", OLD FIRMWARE (can't follow a speed change)" : ""}`);
+        console.log(`  lora ${String(u.u).padEnd(12)} ${u.dbm != null ? loraDbm(u.dbm) : "signal -"}, heard ${u.seen_s ?? "-"} s ago${u.lr === false ? ", OLD FIRMWARE (can't follow a speed change)" : ""}`);
       }
     }
   } else {
@@ -428,7 +433,7 @@ async function main() {
                           : "never seen (it doesn't reach this unit where it stands)"));
       }
     }
-    if (p.lora) console.log(`  lora              ${p.lora.kbps ?? "-"} kbps, channel ${p.lora.ch ?? "-"}, module ${p.lora.cfg ?? "-"}, hub heard at ${p.lora.hub_dbm != null ? `${p.lora.hub_dbm} dBm` : "-"}${p.lora.scan ? ", LOOKING FOR THE HUB (other speed)" : ""}`);
+    if (p.lora) console.log(`  lora              ${p.lora.kbps ?? "-"} kbps, channel ${p.lora.ch ?? "-"}, module ${p.lora.cfg ?? "-"}, hub heard at ${p.lora.hub_dbm != null ? loraDbm(p.lora.hub_dbm) : "-"}${p.lora.scan ? ", LOOKING FOR THE HUB (other speed)" : ""}`);
     // rtc_soft (motor-node firmware 1.0.2): with the chip
     // missing it keeps the hub's time in memory (lost at a restart, sent again).
     const chip = !p.rtc ? ""
