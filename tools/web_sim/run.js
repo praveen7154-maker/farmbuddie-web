@@ -658,6 +658,26 @@ await run("10b. Device view - restart a motor's controller, with ack and back-on
   };
   await go(`/admin/device-view.html?id=${FARM1.id}`);
   await until(() => page.$('#ctlMotorSelect option[value="2"]'), 8000, "Motor 2 in the motor list");
+
+  // Motor pictures: the app's defaults (Motor 1 green pump, Motor 2 blue);
+  // double-click one -> the picker with all seven -> the pick shows and is
+  // kept for this farm after a reload.
+  await until(async () => (await page.$$("#motorGrid .motor-visual")).length >= 2, 8000, "two motor cards");
+  const pics = await page.$$eval("#motorGrid .motor-visual img", (els) => els.map((e) => e.getAttribute("src")));
+  check("motor pictures default to the app's (Motor 1 green pump, Motor 2 blue)",
+    pics[0] === "/assets/motors/pumpoff.png" && pics[1] === "/assets/motors/pumpoff2.png", pics.join(", "));
+  await page.dblclick("#motorGrid .motor-visual >> nth=0");
+  await until(() => page.$(".motor-pic-overlay"), 5000, "the picture picker");
+  const options = await page.$$eval(".motor-pic-option", (els) => els.map((e) => e.dataset.key));
+  check("the picker offers the app's seven pictures", options.join() === "pump_green,pump_blue,pump_3,compressor,compressor_blue,compressor_red,borewell", options.join());
+  check("the current one is marked", (await page.$eval(".motor-pic-option.selected", (e) => e.dataset.key)) === "pump_green");
+  await page.click('.motor-pic-option[data-key="compressor_red"]');
+  check("picked: the red compressor drawing on Motor 1's card", !!(await page.$("#motorGrid .motor-visual >> nth=0 >> svg")) && !(await page.$(".motor-pic-overlay")));
+  await go(`/admin/device-view.html?id=${FARM1.id}`);
+  await until(async () => (await page.$$("#motorGrid .motor-visual")).length >= 2, 8000, "the cards again");
+  check("the pick is kept for this farm after a reload", !!(await page.$("#motorGrid .motor-visual >> nth=0 >> svg")) &&
+    (await page.$eval("#motorGrid .motor-visual >> nth=1 >> img", (e) => e.getAttribute("src"))) === "/assets/motors/pumpoff2.png");
+  await until(() => page.$('#ctlMotorSelect option[value="2"]'), 8000, "Motor 2 in the motor list");
   const note = () => page.textContent("#controlNote");
   const restart = async (motor) => {
     await page.selectOption("#ctlMotorSelect", String(motor));

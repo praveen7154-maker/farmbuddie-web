@@ -1,3 +1,4 @@
+import { motorImageFor, motorImageHtml, openMotorImagePicker } from "/js/motor-images.js";
 /**
  * Shared rendering for a device's live deviceStatus (motor state/fault,
  * phase voltage/current, valves) - pulled out of device-view.js so the
@@ -81,7 +82,8 @@ export function isMotorOnline(deviceStatus, motorNum) {
  * motor4 only exist here once that motor node has ever published a status
  * (i.e. it's paired).
  */
-export function renderMotorsInto(grid, data, hubOnline) {
+// farmId: the motors' pictures are the ones picked for this farm (double-click one to change it - see motor-images.js).
+export function renderMotorsInto(grid, data, hubOnline, farmId = null) {
   grid.innerHTML = "";
 
   // Motor 1 = the hub's own; motor2..motor4 = motor nodes (see the bridge's
@@ -110,10 +112,8 @@ export function renderMotorsInto(grid, data, hubOnline) {
     const light = isOnline ? (motor.light_on ? "ON" : "OFF") : "--";
     const lightIcon = motor.light_on ? "💡" : "🔌";
 
-    let imagePath = "/assets/motors/motor1-idle.png";
-    if (isOnline && motor.state === 1) {
-      imagePath = "/assets/motors/motor1-running.gif";
-    }
+    const motorNumber = index + 1;
+    const running = isOnline && motor.state === 1;   // the moving picture while it runs
 
     const div = document.createElement("div");
     div.className = "motor-card";
@@ -146,10 +146,17 @@ export function renderMotorsInto(grid, data, hubOnline) {
 
       </div>
 
-      <div class="motor-visual">
-        <img src="${imagePath}" alt="Motor ${index + 1}">
+      <div class="motor-visual" title="Double-click to change the picture">
+        ${motorImageHtml(motorImageFor(farmId, motorNumber), running, `Motor ${motorNumber}`)}
       </div>
     `;
+    // Double-click the picture: pick another (the app's seven) - this browser, this farm.
+    const visual = div.querySelector(".motor-visual");
+    visual.addEventListener("dblclick", () => {
+      openMotorImagePicker(farmId, motorNumber, `Motor ${motorNumber}`, (key) => {
+        visual.innerHTML = motorImageHtml(key, running, `Motor ${motorNumber}`);
+      });
+    });
 
     grid.appendChild(div);
   });

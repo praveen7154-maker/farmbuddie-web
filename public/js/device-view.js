@@ -46,7 +46,7 @@ onSnapshot(farmerRef, (snap) => {
 
   const isOnline = updateStatusSection(data);
 
-  renderMotorsInto(document.getElementById("motorGrid"), data, isOnline);
+  renderMotorsInto(document.getElementById("motorGrid"), data, isOnline, hubFarmId);
   // The valves-topic snapshot covers all 64 valves; the motor status's own
   // lists stop at 28 (kept for older app versions).
   const valveLists = valveListsFromSnapshot(data.valves);
