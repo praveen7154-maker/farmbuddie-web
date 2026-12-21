@@ -185,6 +185,8 @@ async function main() {
     // the mesh lock then (hub firmware 1.0.2).
     if (h.wdt_note) console.log(`  at the freeze     ${h.wdt_note}`);
     console.log(`  link              ${h.transport || "-"}, signal ${h.signal_pct ?? "-"}%, server connects since boot ${h.mqtt_connects ?? "-"}, modem resets ${h.modem_resets ?? "-"}`);
+    // Master 1.0.11+: on WiFi through the installer's hotspot ("irrigo") - the farm's own WiFi isn't set yet.
+    if (h.wifi_installer) console.log(`  WiFi              on the installer's hotspot "irrigo"   <-- set the farm's own WiFi from the Irrigo app`);
     // Reachable: the hub sends health every 5 min - a gap over 7 min is time
     // the farmer couldn't reach it (link down, power off, restarting).
     {
