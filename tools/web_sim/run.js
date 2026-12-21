@@ -667,12 +667,29 @@ await run("10b. Device view - restart a motor's controller, with ack and back-on
   check("motor pictures default to the app's (Motor 1 green pump, Motor 2 blue)",
     pics[0] === "/assets/motors/pumpoff.png" && pics[1] === "/assets/motors/pumpoff2.png", pics.join(", "));
   await page.dblclick("#motorGrid .motor-visual >> nth=0");
-  await until(() => page.$(".motor-pic-overlay"), 5000, "the picture picker");
+  await until(() => page.$(".motor-pic-modal"), 5000, "the picture picker");
+  // A popup over the page, right next to the picture - not at the page's bottom.
+  const where = await page.evaluate(() => {
+    const pop = document.querySelector(".motor-pic-modal").getBoundingClientRect();
+    const pic = document.querySelector("#motorGrid .motor-visual").getBoundingClientRect();
+    return { fixed: getComputedStyle(document.querySelector(".motor-pic-modal")).position === "fixed",
+      inView: pop.top >= 0 && pop.left >= 0 && pop.bottom <= innerHeight && pop.right <= innerWidth,
+      gap: Math.round(Math.max(pic.left - pop.right, pop.left - pic.right, pic.top - pop.bottom, pop.top - pic.bottom)) };
+  });
+  check("the picker pops up over the page, next to the picture", where.fixed && where.inView && where.gap <= 40, JSON.stringify(where));
+  await shot("motor-picker");
   const options = await page.$$eval(".motor-pic-option", (els) => els.map((e) => e.dataset.key));
   check("the picker offers the app's seven pictures", options.join() === "pump_green,pump_blue,pump_3,compressor,compressor_blue,compressor_red,borewell", options.join());
   check("the current one is marked", (await page.$eval(".motor-pic-option.selected", (e) => e.dataset.key)) === "pump_green");
+  // Clicking outside closes it; double-clicking again opens just one.
+  await page.mouse.click(5, 5);
+  check("a click outside closes it", !(await page.$(".motor-pic-modal")));
+  await page.dblclick("#motorGrid .motor-visual >> nth=0");
+  await page.evaluate(() => document.querySelector("#motorGrid .motor-visual").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  await page.waitForTimeout(200);
+  check("double-clicking again never stacks a second picker", (await page.$$(".motor-pic-modal")).length === 1);
   await page.click('.motor-pic-option[data-key="compressor_red"]');
-  check("picked: the red compressor drawing on Motor 1's card", !!(await page.$("#motorGrid .motor-visual >> nth=0 >> svg")) && !(await page.$(".motor-pic-overlay")));
+  check("picked: the red compressor drawing on Motor 1's card", !!(await page.$("#motorGrid .motor-visual >> nth=0 >> svg")) && !(await page.$(".motor-pic-modal")));
   await go(`/admin/device-view.html?id=${FARM1.id}`);
   await until(async () => (await page.$$("#motorGrid .motor-visual")).length >= 2, 8000, "the cards again");
   check("the pick is kept for this farm after a reload", !!(await page.$("#motorGrid .motor-visual >> nth=0 >> svg")) &&

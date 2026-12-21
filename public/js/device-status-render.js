@@ -146,16 +146,19 @@ export function renderMotorsInto(grid, data, hubOnline, farmId = null) {
 
       </div>
 
-      <div class="motor-visual" title="Double-click to change the picture">
+      <div class="motor-visual" data-motor="${motorNumber}" title="Double-click to change the picture">
         ${motorImageHtml(motorImageFor(farmId, motorNumber), running, `Motor ${motorNumber}`)}
       </div>
     `;
     // Double-click the picture: pick another (the app's seven) - this browser, this farm.
     const visual = div.querySelector(".motor-visual");
-    visual.addEventListener("dblclick", () => {
+    visual.addEventListener("dblclick", (e) => {
+      e.preventDefault();
       openMotorImagePicker(farmId, motorNumber, `Motor ${motorNumber}`, (key) => {
-        visual.innerHTML = motorImageHtml(key, running, `Motor ${motorNumber}`);
-      });
+        // The card may have been redrawn by a status update meanwhile - change the one on screen.
+        const now = grid.querySelector(`.motor-visual[data-motor="${motorNumber}"]`) || visual;
+        now.innerHTML = motorImageHtml(key, running, `Motor ${motorNumber}`);
+      }, visual);
     });
 
     grid.appendChild(div);

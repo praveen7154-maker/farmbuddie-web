@@ -49,16 +49,27 @@ export function motorImageHtml(key, running, alt = "Motor") {
 }
 
 /**
- * The picker: every picture (still), the current one marked; a click
- * saves it and calls onPicked(key).
+ * The picker: a popup right next to the picture that was double-clicked
+ * ([anchor]), every picture (still) with the current one marked; a click
+ * saves it and calls onPicked(key). Only one open at a time; it closes on a
+ * pick, a click outside it, Close / X or Esc.
  */
-export function openMotorImagePicker(farmId, motorNum, motorName, onPicked) {
+let openPicker = null;
+export function closeMotorImagePicker() {
+  openPicker?.();
+  openPicker = null;
+}
+export function openMotorImagePicker(farmId, motorNum, motorName, onPicked, anchor = null) {
+  closeMotorImagePicker();
   const current = motorImageFor(farmId, motorNum);
-  const overlay = document.createElement("div");
-  overlay.className = "fb-modal-overlay motor-pic-overlay";
-  overlay.innerHTML = `
-    <div class="fb-modal motor-pic-modal" role="dialog" aria-label="Picture for ${motorName}">
-      <h3>Picture for ${motorName}</h3>
+  const backdrop = document.createElement("div");
+  backdrop.className = "motor-pic-backdrop";
+  const pop = document.createElement("div");
+  pop.className = "motor-pic-modal";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", `Picture for ${motorName}`);
+  pop.innerHTML = `
+      <div class="motor-pic-head"><h3>Picture for ${motorName}</h3><button type="button" class="motor-pic-x" data-close aria-label="Close">×</button></div>
       <div class="motor-pic-grid">
         ${MOTOR_IMAGES.map((m) => `
           <button type="button" class="motor-pic-option${m.key === current ? " selected" : ""}" data-key="${m.key}">
@@ -66,21 +77,46 @@ export function openMotorImagePicker(farmId, motorNum, motorName, onPicked) {
             <span class="motor-pic-label">${m.label}</span>
           </button>`).join("")}
       </div>
-      <p class="motor-pic-note">Saved in this browser for this farm.</p>
-      <div class="motor-pic-actions"><button type="button" class="fb-btn-primary small" data-close>Close</button></div>
-    </div>`;
-  const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = (e) => { if (e.key === "Escape") close(); };
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay || e.target.closest("[data-close]")) return close();
+      <p class="motor-pic-note">Saved in this browser for this farm.</p>`;
+  document.body.appendChild(backdrop);
+  document.body.appendChild(pop);
+
+  // Next to the picture: to its left (the pictures sit at the cards' right
+  // edge), else below it - always inside the window.
+  const place = () => {
+    const w = pop.offsetWidth, h = pop.offsetHeight, m = 12;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    let left = (vw - w) / 2, top = (vh - h) / 2;
+    if (anchor && anchor.isConnected) {
+      const r = anchor.getBoundingClientRect();
+      if (r.left - w - m >= m) { left = r.left - w - m; top = r.top + r.height / 2 - h / 2; }
+      else { left = r.left + r.width / 2 - w / 2; top = r.bottom + m; if (top + h > vh - m) top = r.top - h - m; }
+    }
+    pop.style.left = `${Math.round(Math.max(m, Math.min(left, vw - w - m)))}px`;
+    pop.style.top = `${Math.round(Math.max(m, Math.min(top, vh - h - m)))}px`;
+  };
+  place();
+
+  const onKey = (e) => { if (e.key === "Escape") closeMotorImagePicker(); };
+  const onResize = () => place();
+  openPicker = () => {
+    backdrop.remove(); pop.remove();
+    document.removeEventListener("keydown", onKey);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("scroll", onResize, true);
+  };
+  backdrop.addEventListener("click", closeMotorImagePicker);
+  pop.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close]")) return closeMotorImagePicker();
     const opt = e.target.closest(".motor-pic-option");
     if (!opt) return;
     saveChoice(farmId, motorNum, opt.dataset.key);
-    close();
+    closeMotorImagePicker();
     onPicked?.(opt.dataset.key);
   });
   document.addEventListener("keydown", onKey);
-  document.body.appendChild(overlay);
+  window.addEventListener("resize", onResize);
+  window.addEventListener("scroll", onResize, true);
 }
 
 // ---- the compressor drawing (borewell air compressor: V-twin block, flywheel, motor, belt) ----

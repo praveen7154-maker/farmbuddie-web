@@ -142,18 +142,26 @@ a.back-industrial[hidden] { display: none; }
 .motor-pic svg { width: 100%; height: 100%; display: block; }
 
 /* Picker: every picture, the current one marked. */
+/* Floats over the page, next to the picture (placed by motor-images.js). */
+.motor-pic-backdrop { position: fixed; inset: 0; z-index: 9998; background: rgba(0,0,0,.12); }
 .motor-pic-modal {
+  position: fixed;
+  z-index: 9999;
+  left: 0; top: 0;
   background: var(--fb-surface, #fff);
   color: inherit;
   border-radius: 16px;
   padding: 20px 22px;
-  width: min(460px, calc(100vw - 32px));
-  max-height: calc(100vh - 48px);
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
   overflow-y: auto;
   box-shadow: 0 20px 50px rgba(0,0,0,.25);
 }
-.motor-pic-modal h3 { margin: 0 0 14px; font-size: 17px; }
-.motor-pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.motor-pic-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.motor-pic-head h3 { margin: 0; font-size: 17px; }
+.motor-pic-x { background: transparent; border: 0; font-size: 24px; line-height: 1; cursor: pointer; color: inherit; padding: 0 4px; opacity: .7; }
+.motor-pic-x:hover { opacity: 1; }
+.motor-pic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .motor-pic-option {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 10px 6px; border-radius: 14px; cursor: pointer;
@@ -167,7 +175,6 @@ a.back-industrial[hidden] { display: none; }
 .motor-pic-box .motor-pic { width: 84px; height: 84px; }
 .motor-pic-label { font-size: 12px; text-align: center; }
 .motor-pic-note { font-size: 11px; opacity: .7; margin: 12px 0 0; }
-.motor-pic-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
 html[data-theme="dark"] .motor-pic-modal { background: #1f2428; }
 
 /* Animation when running - @keyframes spin now lives in main.css (shared). */
