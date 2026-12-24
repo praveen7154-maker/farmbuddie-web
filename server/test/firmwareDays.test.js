@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { buildDays, toSample, dayKey, dayStartMs, dayKeysBetween } from "../src/bridge/reports.js";
+import { buildDays, samplesOf, dayKey, dayStartMs, dayKeysBetween } from "../src/bridge/reports.js";
 import { isPushWorthy, buildNotification } from "../src/bridge/pushNotifications.js";
 import { createFailureDetector } from "../src/bridge/failureDetect.js";
 import { createStatusThrottle } from "../src/bridge/statusThrottle.js";
@@ -21,7 +21,8 @@ const load = (name) => gunzipSync(readFileSync(new URL(`./fixtures/firmware-days
 // As reportStore.js reads a row.
 const row = (m) => ({
   event_type: m.k, recorded_at: new Date(m.t), state: m.p.state, fault: m.p.fault, v: m.p.v, i: m.p.i,
-  run_total_sec: m.p.run_total_sec, run_mode: m.p.run_mode, manual_stop: m.p.manual_stop, open: m.p.open, own: m.p.own
+  run_total_sec: m.p.run_total_sec, run_mode: m.p.run_mode, manual_stop: m.p.manual_stop, open: m.p.open, own: m.p.own,
+  event: m.p.event, ts: m.p.ts, valve: m.p.valve, previous_valve: m.p.previous_valve
 });
 
 for (const name of ["auto", "manual"]) {
@@ -35,10 +36,12 @@ for (const name of ["auto", "manual"]) {
   }
   const within = (d0, d1, want = () => true) => spans.filter(want).reduce((a, x) => a + Math.max(0, Math.min(x.end, d1) - Math.max(x.start, d0)), 0) / 1000;
   const snaps = msgs.filter((m) => m.k === "valves_status").map((m) => m.t);
+  // Valves the installer mapped to Motor 2 are not in Motor 1's report.
+  const own2 = BigInt(`0x${msgs.find((m) => m.k === "valves_status" && m.p.own)?.p.own["2"] || "0"}`);
+  const motor2s = new Set(Array.from({ length: 64 }, (_, k) => k + 1).filter((v) => (own2 >> BigInt(v - 1)) & 1n));
   const days = buildDays({
     dayKeys: dayKeysBetween(dayKey(all[0].t), dayKey(endMs)),
-    samples: msgs.filter((m) => m.k === "motor1_status").map(row).map(toSample),
-    valveSamples: msgs.filter((m) => m.k === "valves_status").map(row).map(toSample),
+    ...samplesOf(msgs.filter((m) => m.k === "motor1_status" || m.k === "valves_status").map(row), "1"),
     nowMs: endMs
   });
 
@@ -56,6 +59,7 @@ for (const name of ["auto", "manual"]) {
       for (let v = 1; v <= 16; v++) {
         const real = within(d0, d0 + 86400000, (x) => x.open.includes(v));
         const got = d.valves.find((x) => x.valve === v)?.waterSec ?? 0;
+        if (motor2s.has(v)) { assert.equal(got, 0, `valve ${v} is Motor 2's`); continue; }
         // Server link down: the report counts a valve open for 35 min after its last snapshot, no longer.
         let unseen = 0;
         for (let k = 0; k + 1 < snaps.length; k++) {

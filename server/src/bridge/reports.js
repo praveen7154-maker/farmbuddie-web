@@ -22,6 +22,8 @@ const DAY_MS = 86400000;
 // network), not "carried on as before". Running cadence is 2 min, idle 10.
 const RUN_GAP_MS = 5 * 60000;
 const IDLE_GAP_MS = 12 * 60000;
+// The run counter counts whole seconds, a little behind the statuses.
+const COUNTER_SLACK_MS = 10000;
 // Valve snapshots: on every change, else every 5 min running / 30 min idle.
 const VALVE_GAP_MS = 35 * 60000;
 // A phase counts as present above this (V, phase-to-neutral).
@@ -62,14 +64,76 @@ export function toSample(row) {
     fault: num(row.fault) ?? 0,
     v: [num(v.r) ?? 0, num(v.y) ?? 0, num(v.b) ?? 0],
     i: [num(i.r) ?? 0, num(i.y) ?? 0, num(i.b) ?? 0],
+    noAmps: !row.i,   // alerts carry no current
     runTotal: num(row.run_total_sec),
     mode: row.run_mode || null,
     manualStop: row.manual_stop === "true" || row.manual_stop === true,
     open: row.open ?? null,
     // Valve -> motor map (valves rows, only once a valve is mapped to a
     // motor node): { "2": hexmask, ... }.
-    own: row.own && typeof row.own === "object" ? row.own : null
+    own: row.own && typeof row.own === "object" ? row.own : null,
+    // Alerts: what happened, to which valve, and when by the master's clock.
+    event: num(row.event),
+    ts: num(row.ts) ? num(row.ts) * 1000 : null,
+    valve: num(row.valve),
+    prevValve: num(row.previous_valve)
   };
+}
+
+/**
+ * While the server link is down the hub keeps its alerts and sends them
+ * together once it is back; statuses of that time are lost. Puts each such
+ * alert at the time it really happened: by its own "ts", against that of
+ * the next status (always sent at once) - so a hub clock that is off
+ * doesn't matter. Everything else stays at its arrival time.
+ */
+export function placeLateAlerts(samples) {
+  const LATE_MS = 30000, LATE_MAX_MS = 86400000, NEAR_MS = 15 * 60000;
+  const live = samples.filter((s) => s.event === null && s.ts !== null);
+  let k = 0;
+  let moved = false;
+  const out = samples.map((s) => {
+    while (k < live.length && live[k].t < s.t) k++;
+    if (s.event === null || s.ts === null) return s;
+    const ref = [live[k], live[k - 1]].find((x) => x && Math.abs(x.t - s.t) <= NEAR_MS);
+    const late = ref ? s.t - s.ts - (ref.t - ref.ts) : 0;
+    if (late <= LATE_MS || late >= LATE_MAX_MS) return s;
+    moved = true;
+    return { ...s, t: s.t - late, late: true };
+  });
+  return moved ? out.sort((a, b) => a.t - b.t) : out;
+}
+
+// Motor firmware config.h EVENT_VALVE_*: what an alert says about a valve.
+const OPENS = new Set([41, 48, 50, 52]);      // program step, opened, start on it (manual / program)
+const CLOSES = new Set([46, 49, 57]);         // program over, closed, closed in the run
+
+/** The valve snapshots, with the valve switches of a server outage (late alerts) in between. */
+export function withLateValveAlerts(valveSamples, samples) {
+  const late = samples.filter((s) => s.late && s.valve >= 1 && s.valve <= 64 && (OPENS.has(s.event) || CLOSES.has(s.event)));
+  if (late.length === 0 || valveSamples.length === 0) return valveSamples;
+  const bit = (v) => (v >= 1 && v <= 64 ? 1n << BigInt(v - 1) : 0n);
+  const out = [];
+  let k = 0;
+  let last = null;
+  for (const a of late) {
+    while (k < valveSamples.length && valveSamples[k].t <= a.t) out.push((last = valveSamples[k++]));
+    if (!last) continue;
+    let open = hexBig(last.open);
+    if (CLOSES.has(a.event)) open &= ~bit(a.valve);
+    else open = (open & ~bit(a.event === 41 ? a.prevValve : 0)) | bit(a.valve);
+    out.push((last = { ...last, t: a.t, open: open.toString(16) }));
+  }
+  return out.concat(valveSamples.slice(k));
+}
+
+/** One motor's report input from its device_events rows (sorted by time). */
+export function samplesOf(rows, motor) {
+  const all = placeLateAlerts(rows.map(toSample));
+  const samples = all.filter((s) => s.type !== "valves_status");
+  const valveSamples = withLateValveAlerts(all.filter((s) => s.type === "valves_status"), samples)
+    .map((s) => ({ ...s, open: openForMotor(s, motor) }));
+  return { samples, valveSamples };
 }
 
 function hexBig(hex) {
@@ -111,6 +175,46 @@ const threePhase = (s) => s.v.every((x) => x >= PHASE_PRESENT_V);
 const anyPhase = (s) => s.v.some((x) => x >= PHASE_PRESENT_V);
 
 /**
+ * How long each running sample lasts (ms), and whether that is less than up
+ * to the next one. Reports missing for longer than RUN_GAP_MS: the hub's
+ * lifetime run counter (Motor 1 only) before and after says how much of it
+ * the motor really ran - alerts in between carry no counter, so it is taken
+ * from the statuses around them. No counter: RUN_GAP_MS.
+ */
+function runLengths(samples, endMs) {
+  const len = samples.map((s, k) =>
+    (s.state === STATE_RUNNING ? Math.max(0, (k + 1 < samples.length ? samples[k + 1].t : endMs) - s.t) : 0));
+  const capped = samples.map(() => false);
+  const cut = (k, to) => { len[k] = Math.max(0, to); capped[k] = true; };
+  const fill = (from, to, ranMs) => {   // samples from..to-1
+    const gaps = [];
+    let on = 0;
+    for (let k = from; k < to; k++) { on += len[k]; if (len[k] > RUN_GAP_MS) gaps.push(k); }
+    if (gaps.length === 0) return;
+    if (ranMs === null) { for (const k of gaps) cut(k, RUN_GAP_MS); return; }
+    let excess = on - ranMs;
+    if (excess <= COUNTER_SLACK_MS) return;
+    for (const k of gaps) {
+      if (excess <= 0) break;
+      const off = Math.min(excess, len[k]);
+      cut(k, len[k] - off);
+      excess -= off;
+    }
+  };
+  let from = 0;
+  let prev = null;
+  for (let k = 0; k < samples.length; k++) {
+    if (samples[k].runTotal === null) continue;
+    const ran = prev === null ? null : samples[k].runTotal - prev;
+    fill(from, k, ran === null || ran < 0 ? null : ran * 1000);
+    from = k;
+    prev = samples[k].runTotal;
+  }
+  fill(from, samples.length, null);
+  return { len, capped };
+}
+
+/**
  * Motor run sessions over all samples (sorted by time). Each: start, end,
  * mode (how it was started), endReason ("stopped" | "panel" | "fault" |
  * "no_data" | "running"), faultCode, kwh, sum of V/I for averages.
@@ -118,6 +222,7 @@ const anyPhase = (s) => s.v.some((x) => x >= PHASE_PRESENT_V);
 export function runSessions(samples, endMs) {
   const sessions = [];
   let open = null;
+  let amps = null;   // last measured in this run
   const close = (end, reason, faultCode = 0) => {
     open.end = end;
     open.endReason = reason;
@@ -126,6 +231,7 @@ export function runSessions(samples, endMs) {
     open = null;
   };
   samples = samples.filter((x) => x.state !== null);
+  const { len, capped } = runLengths(samples, endMs);
   for (let k = 0; k < samples.length; k++) {
     const s = samples[k];
     const next = samples[k + 1];
@@ -133,31 +239,20 @@ export function runSessions(samples, endMs) {
       if (open) close(s.t, s.fault ? "fault" : s.manualStop ? "panel" : "stopped", s.fault);
       continue;
     }
-    if (!open) open = { start: s.t, end: s.t, mode: s.mode, kwh: 0, vSum: 0, iSum: 0, n: 0 };
+    if (!open) { open = { start: s.t, end: s.t, mode: s.mode, kwh: 0, vSum: 0, iSum: 0, n: 0 }; amps = null; }
     if (!open.mode && s.mode) open.mode = s.mode;
-    open.vSum += (s.v[0] + s.v[1] + s.v[2]) / 3;
-    open.iSum += (s.i[0] + s.i[1] + s.i[2]) / 3;
-    open.n += 1;
-    const nextT = next ? next.t : endMs;
-    let end = nextT;
-    let capped = false;
-    if (nextT - s.t > RUN_GAP_MS) {
-      // A gap in the reports while running: the hub's lifetime run counter
-      // (Motor 1 only) says how much of it the motor really ran.
-      if (next && s.runTotal !== null && next.runTotal !== null && next.runTotal >= s.runTotal) {
-        end = Math.min(nextT, s.t + (next.runTotal - s.runTotal) * 1000);
-        capped = end < nextT;
-      } else {
-        end = s.t + RUN_GAP_MS;
-        capped = true;
-      }
+    if (!s.noAmps) {
+      amps = s.i;
+      open.vSum += (s.v[0] + s.v[1] + s.v[2]) / 3;
+      open.iSum += (s.i[0] + s.i[1] + s.i[2]) / 3;
+      open.n += 1;
     }
-    end = Math.max(end, s.t);
-    open.kwh += estimatedKw(s) * ((end - s.t) / 3600000);
+    const end = s.t + len[k];
+    open.kwh += estimatedKw(amps ? { v: s.v, i: amps } : s) * ((end - s.t) / 3600000);
     open.end = end;
     if (!next) {
       close(end, endMs - s.t <= RUN_GAP_MS ? "running" : "no_data");
-    } else if (capped) {
+    } else if (capped[k]) {
       close(end, "no_data");
     }
   }

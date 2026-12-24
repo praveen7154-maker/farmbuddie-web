@@ -22,7 +22,8 @@ export async function ensureReportSchema() {
 const sampleCols = `event_type, recorded_at,
   payload->>'state' AS state, payload->>'fault' AS fault, payload->'v' AS v, payload->'i' AS i,
   payload->>'run_total_sec' AS run_total_sec, payload->>'run_mode' AS run_mode,
-  payload->>'manual_stop' AS manual_stop, payload->>'open' AS open, payload->'own' AS own`;
+  payload->>'manual_stop' AS manual_stop, payload->>'open' AS open, payload->'own' AS own,
+  payload->>'event' AS event, payload->>'ts' AS ts, payload->>'valve' AS valve, payload->>'previous_valve' AS previous_valve`;
 
 export const pgReportStore = {
   async samples(farmId, eventTypes, fromMs, toMs) {

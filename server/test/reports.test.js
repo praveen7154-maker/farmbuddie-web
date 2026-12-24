@@ -1,7 +1,7 @@
 // node --test server/test  (from the repo root) - farm Reports.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDays, toSample, dayKey, dayStartMs, totalsOf, estimatedKw, runSessions } from "../src/bridge/reports.js";
+import { buildDays, toSample, dayKey, dayStartMs, totalsOf, estimatedKw, runSessions, samplesOf } from "../src/bridge/reports.js";
 import { createReportService, REPORT_VERSION } from "../src/bridge/reportService.js";
 
 // Local (IST) wall-clock -> epoch ms.
@@ -118,6 +118,67 @@ test("a run still going, and a gap with no counter (motor node)", () => {
   assert.equal(s.end - s.start, 5 * 60000);
 });
 
+// The server link down 06:06 - 06:40 in a program: 1 -> 2 at 06:10, -> 3 at
+// 06:20, over at 06:30. Alerts wait in the hub and arrive at 06:40 together.
+const outage = ({ clockOff = 0, endRt = 1000 + 30 * 60, more = [] } = {}) => {
+  const ts = (t) => String(Math.round((t + clockOff) / 1000));
+  const live = (t, state, rt, extra = {}) => ({ ...status(t, state, { rt, mode: "schedule_valve_cyclic", ...extra }), ts: ts(t) });
+  const snap = (t, hex) => ({ ...valves(t, hex), ts: ts(t) });
+  const alert = (t, event, valve, prev, state) => ({
+    event_type: "motor1_status", recorded_at: new Date(at(D1, "06:40")), state: String(state), fault: "0", v: V, i: null,
+    run_total_sec: null, run_mode: null, manual_stop: null, open: null, event: String(event), ts: ts(t), valve: String(valve), previous_valve: prev ? String(prev) : null
+  });
+  const rows = [live(at(D1, "05:55"), 0, 1000), snap(at(D1, "06:00"), "1"), live(at(D1, "06:00"), 1, 1000), live(at(D1, "06:02"), 1, 1120),
+    live(at(D1, "06:04"), 1, 1240), live(at(D1, "06:06"), 1, 1360),
+    alert(at(D1, "06:10"), 41, 2, 1, 1), alert(at(D1, "06:20"), 41, 3, 2, 1), alert(at(D1, "06:30"), 46, 3, 0, 0),
+    ...more, live(at(D1, "06:40") + 1000, 0, endRt), snap(at(D1, "06:40") + 1000, "0")];
+  return buildDays({ dayKeys: [D1], ...samplesOf(rows, "1"), nowMs: at(D2, "12:00") })[0];
+};
+
+for (const clockOff of [0, -5 * 60000, 7 * 60000]) {
+  test(`server link lost in a program: the report has the whole run and every valve (hub clock ${clockOff / 60000} min off)`, () => {
+    const d = outage({ clockOff });
+    assert.equal(d.sessions.length, 1);
+    assert.equal(d.starts, 1);
+    assert.ok(Math.abs(d.runSec - 30 * 60) <= 2, `${d.runSec} s`);
+    assert.equal(d.sessions[0].endReason, "stopped");
+    assert.deepEqual(d.valves.map((v) => v.valve), [1, 2, 3]);
+    for (const v of d.valves) assert.ok(Math.abs(v.waterSec - 600) <= 2, `valve ${v.valve}: ${v.waterSec} s`);
+    assert.equal(d.sessions[0].avgA, 10);                       // alerts carry no current: not 0 A
+    assert.ok(Math.abs(d.kwh - 5.52 / 2) < 0.05, `${d.kwh} kWh`);
+  });
+}
+
+test("server link lost: the run counter decides, not the gap", () => {
+  // It says 12 min: stopped by itself somewhere in the gap.
+  const d = outage({ endRt: 1000 + 12 * 60 });
+  assert.ok(Math.abs(d.runSec - 12 * 60) <= 2, `${d.runSec} s`);
+  // The hub restarted and its counter went back: at most 5 min per gap, nothing made up.
+  const e = outage({ endRt: 10 });
+  assert.ok(e.runSec >= 6 * 60 && e.runSec <= 6 * 60 + 4 * 60 + 2 * 5 * 60, `${e.runSec} s`);
+});
+
+test("link back during the run: an alert first, then the status with the counter", () => {
+  const live = (t, state, rt) => ({ ...status(t, state, { rt }), ts: String(t / 1000) });
+  const back = at(D1, "06:40");
+  const rows = [live(at(D1, "06:00"), 1, 1000),
+    { ...live(back, 1, 0), run_total_sec: null, i: null, event: "49", valve: "11", ts: String(at(D1, "06:10") / 1000) },
+    live(back + 500, 1, 1000 + 2399), live(at(D1, "06:42"), 1, 1000 + 2520), live(at(D1, "06:43"), 0, 1000 + 2580)];
+  const { samples } = samplesOf(rows, "1");
+  const s = runSessions(samples, at(D2, "12:00"));
+  assert.equal(s.length, 1);
+  assert.equal(s[0].end - s[0].start, 43 * 60000);
+  assert.equal(s[0].endReason, "stopped");
+});
+
+test("alerts that come at once stay where they are", () => {
+  const live = (t, state) => ({ ...status(t, state), ts: String(Math.round(t / 1000)) });
+  const t = at(D1, "06:00");
+  const rows = [live(t, 1), { ...live(t + 20000, 1), event: "49", valve: "1", ts: String(t / 1000 + 2), i: null }, live(t + 120000, 0),
+    { ...live(t + 200000, 0), event: "18", ts: "0", i: null }];
+  assert.deepEqual(samplesOf(rows, "1").samples.map((s) => s.t), [t, t + 20000, t + 120000, t + 200000]);
+});
+
 test("totals add up across days", () => {
   const { samples, valveSamples } = scenario();
   const days = buildDays({ dayKeys: [D1, D2], samples, valveSamples, nowMs: at(D2, "12:00") });
@@ -137,10 +198,12 @@ test("service: saved days are reused, finished days are saved, today is live", a
   })).sort((a, b) => a.recorded_at - b.recorded_at);
   const savedRows = new Map();
   let rawQueries = 0;
+  let clock = Infinity;
+  const wall = () => clock;   // what the server has received by now
   const store = {
     async samples(farm, types, from, to) {
       rawQueries++;
-      return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to);
+      return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to && r.recorded_at.getTime() <= wall());
     },
     async savedDays(farm, motor, keys) { return new Map(keys.filter((k) => savedRows.has(k)).map((k) => [k, savedRows.get(k)])); },
     async saveDays(farm, motor, days) { for (const d of days) savedRows.set(d.day, d); },
@@ -157,6 +220,26 @@ test("service: saved days are reused, finished days are saved, today is live", a
   const r2 = await svc.getReport("0001", "1", D1, D1);
   assert.equal(rawQueries, 0);                           // came from report_days
   assert.equal(r2.days[0].runSec, r1.days[0].runSec);
+  // A day saved by an older version is computed again - except the oldest
+  // raw day, whose rows are already being deleted.
+  const outdated = () => savedRows.set(D1, { ...savedRows.get(D1), v: 1, runSec: 5 });
+  outdated();
+  assert.equal((await svc.getReport("0001", "1", D1, D1)).days[0].runSec, 3 * 3600);   // alone: the run over midnight too
+  await new Promise((r) => setImmediate(r));
+  assert.equal(savedRows.get(D1).runSec, 3 * 3600);
+  outdated();
+  const old = createReportService({ store, now: () => at(D1, "12:00") + 15 * 86400000, log: { log() {}, error() {} } });
+  assert.equal((await old.getReport("0001", "1", D1, D1)).days[0].runSec, 5);
+  // Just after midnight, the night run's server link still down: shown, not saved yet.
+  savedRows.clear();
+  clock = at(D2, "00:30");
+  const night = createReportService({ store, now: () => clock, log: { log() {}, error() {} } });
+  assert.equal((await night.getReport("0001", "1", D1, D1)).days[0].runSec, 3600 + 300);
+  await night.rollUp();
+  assert.ok(!savedRows.has(D1));
+  clock = at(D2, "03:30");
+  await night.rollUp();
+  assert.equal(savedRows.get(D1).runSec, 3 * 3600);
   assert.throws(() => svc.parseRange({ from: "2026-10-09", to: "2026-10-08" }), /after/);
   assert.throws(() => svc.parseRange({ from: "2026-01-01", to: "2026-10-08" }), /At most/);
 });

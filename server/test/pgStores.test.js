@@ -22,13 +22,15 @@ test("postgres stores work against a real database", { skip: url ? false : "set 
     ok("all schemas create, and re-run safely");
 
     // events
-    await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "motor1_status", payload: { state: 1, event: 7 } });
+    await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "motor1_status", payload: { state: 1, event: 41, ts: 1794531000, valve: 13, previous_valve: 2 } });
     await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "motor2_status", payload: { state: 0 } });
     await insertEvent({ farmId: "0001", nodeId: "MOTOR_1", eventType: "valves_status", payload: { open: [] } });
     assert.equal((await queryEvents("0001", new Date(Date.now() - 60000))).length, 3);
     assert.equal((await queryAlerts("0001", new Date(Date.now() - 60000), 10)).length, 1);
     ok("device events insert / query / alerts");
-    assert.ok((await rep.samples("0001", ["motor1_status"], Date.now() - 60000, Date.now() + 1000)).length === 1);
+    const [row, ...rest] = await rep.samples("0001", ["motor1_status"], Date.now() - 60000, Date.now() + 1000);
+    assert.equal(rest.length, 0);
+    assert.deepEqual([row.event, row.ts, row.valve, row.previous_valve], ["41", "1794531000", "13", "2"]);   // reports.js: late alerts
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 1 }]);
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 2 }]);
     assert.equal((await rep.savedDays("0001", "1", ["2026-10-12"])).get("2026-10-12").x, 2);
