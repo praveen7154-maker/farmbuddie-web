@@ -58,7 +58,8 @@ test("a message that can't say its age is treated as live", () => {
 // its entry file (e.g. .../node_modules/aedes/aedes.js) to run it.
 const AEDES = process.env.AEDES_MODULE;
 test("real broker: an alert sent during a bridge restart is delivered after it (clean session: lost)", { skip: !AEDES && "set AEDES_MODULE to run it" }, async () => {
-  const { default: Aedes } = await import(AEDES);
+  const mod = await import(AEDES);
+  const Aedes = mod.default ?? mod.Aedes;   // aedes 0.x / 2.x
   const broker = typeof Aedes.createBroker === "function" ? await Aedes.createBroker() : Aedes();
   const server = net.createServer(broker.handle);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));

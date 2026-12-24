@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { valveListsFromSnapshot, renderValvesInto } from "../../public/js/device-status-render.js";
+import "./fixtures/browserPaths.mjs";
+const { valveListsFromSnapshot, renderValvesInto } = await import("../../public/js/device-status-render.js");
 
 // Admin > Device View's valve grid (public/js/device-view.js).
 
