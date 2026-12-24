@@ -68,3 +68,17 @@ test("about 90% fewer writes over a typical day", () => {
   assert.ok(writes / reports < 0.2, `${writes} writes for ${reports} reports`);
   assert.ok(writes <= 100, `${writes} writes`);
 });
+
+test("the message number and the health's own figures aren't a change (firmware 1.0.9+: every status was written)", () => {
+  const st = { state: 1, fault: 0, seq: 41, mesh_units_seen: ["NODE_1"], mesh_units_seen_mac: ["aa"] };
+  assert.equal(signature(st), signature({ state: 1, fault: 0, seq: 42 }));
+  const h = { fw_version: "1.0.13", min_free_heap: 90000, stack_free: { loop: 4000 }, supply_5v_mv: 5010,
+    mesh: { drops: 1, wait_max_ms: 3, busy_skips: 2, motor_nodes: { 2: { online: true, seen_s: 4, offline_n: 1 } } } };
+  const next = structuredClone(h);
+  Object.assign(next, { min_free_heap: 88000, stack_free: { loop: 3900 }, supply_5v_mv: 4990 });
+  Object.assign(next.mesh, { wait_max_ms: 9, busy_skips: 7 });
+  next.mesh.motor_nodes[2].seen_s = 9;
+  assert.equal(signature(h), signature(next));
+  next.mesh.motor_nodes[2].online = false;
+  assert.notEqual(signature(h), signature(next));
+});

@@ -22,7 +22,12 @@ export const OFFLINE_AFTER_MS = 11 * 60 * 1000;
 // Readings and counters that change on almost every report - left out
 // when deciding whether a report "changed". (They are still written, on
 // the next heartbeat or change.)
-const MOVING = /^(volt_|curr_|pressure_|delta_psi|signal_pct|node_rssi_pct|rssi|free_heap|max_alloc_heap|battery_mv|mesh_drops|run_total_sec|run_sec|uptime_sec|device_uptime_sec|transport_uptime_sec|phase_elapsed_sec|ts$|time$|v$|i$)|_remaining_sec$/;
+// seq: the message number, one higher in every status. mesh_units_seen: the
+// hub sends the list only once a minute, so it came and went between reports.
+// Either one made every status "a change" - each was written. Health the
+// same: seen_s (seconds since a unit was heard), stack / memory / timing
+// figures.
+const MOVING = /^(volt_|curr_|pressure_|delta_psi|signal_pct|node_rssi_pct|rssi|free_heap|max_alloc_heap|battery_mv|mesh_drops|run_total_sec|run_sec|uptime_sec|device_uptime_sec|transport_uptime_sec|phase_elapsed_sec|seq$|mesh_units_seen(_mac)?$|seen_s$|dbm$|lr$|supply_5v_mv$|min_free_heap$|stack_free$|vgl$|busy_skips$|ts$|time$|v$|i$)|_remaining_sec$|_max_ms$/;
 
 function strip(value) {
   if (Array.isArray(value)) return value.map(strip);
