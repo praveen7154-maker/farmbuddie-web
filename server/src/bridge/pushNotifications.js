@@ -231,6 +231,41 @@ export function buildNotification(nodeId, motorNum, payload) {
   return { title: motorLabel, body: EVENT_TEXT[event] || "New alert - open the Irrigo app for details" };
 }
 
+// One id per alert, shared with the iPhone app (IrrigoCore
+// AlertNotificationContent.notificationId): the notification it shows itself
+// for an alert that came over its live connection uses the same id, so iOS
+// replaces one with the other instead of showing the alert twice. APNs
+// takes at most 64 bytes - a longer farm id just goes without one.
+export function alertNotificationId(farmId, motorNum, payload) {
+  const int = (x) => (Number.isFinite(x) ? Math.trunc(x) : 0);
+  const valve = typeof payload.valve === "number" && payload.valve > 0 ? Math.trunc(payload.valve) : 0;
+  const id = `a-${farmId}-${normalizeMotorNum(motorNum)}-${int(payload.event)}-${int(payload.fault)}-${int(payload.ts)}-${valve}`;
+  return Buffer.byteLength(id) <= 64 ? id : null;
+}
+
+// iPhones only (FCM sends this block to APNs; Android never sees it, its
+// pushes stay as they are). iOS won't show a data-only push while the app
+// is closed, so APNs gets a visible alert with the same text as
+// buildNotification(), grouped by farm. A fault that stopped the motor is
+// time-sensitive, so it gets through Focus modes. mutable-content lets a
+// later app build reword it on the phone (Notification Service Extension).
+export function apnsConfig(farmId, nodeId, motorNum, payload) {
+  const { title, body } = buildNotification(nodeId, motorNum, payload);
+  const id = alertNotificationId(farmId, motorNum, payload);
+  return {
+    headers: { "apns-priority": "10", "apns-push-type": "alert", ...(id ? { "apns-collapse-id": id } : {}) },
+    payload: {
+      aps: {
+        alert: { title, body },
+        sound: "default",
+        "thread-id": farmId,
+        "mutable-content": 1,
+        "interruption-level": trippedFault(payload) ? "time-sensitive" : "active"
+      }
+    }
+  };
+}
+
 async function tokensForFarmId(farmId) {
   // fcmTokens/{instanceId} - one doc per (phone, app install), same
   // instanceId concept as appMqttCredentials/{instanceId} (see
@@ -266,10 +301,12 @@ export async function sendAlertPush(farmId, nodeId, motorNum, payload) {
     // alert arriving over its own MQTT connection - see the app's
     // IrrigoFcmService. Until then, a notification block the system shows
     // by itself, as older app builds expect. High priority so it's delivered
-    // promptly to a phone in Doze / an app that's closed.
+    // promptly to a phone in Doze / an app that's closed. iPhones always get
+    // a visible alert (apnsConfig) - iOS doesn't show data-only pushes.
     const response = await messaging.sendEachForMulticast({
       tokens: tokens.map((t) => t.token),
       android: { priority: "high" },
+      apns: apnsConfig(farmId, nodeId, motorNum, payload),
       ...(config.pushDataOnly ? {} : { notification: buildNotification(nodeId, motorNum, payload) }),
       data: {
         farmId,

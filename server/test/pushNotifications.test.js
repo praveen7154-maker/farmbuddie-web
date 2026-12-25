@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPushWorthy, buildNotification } from "../src/bridge/pushNotifications.js";
+import { isPushWorthy, buildNotification, apnsConfig, alertNotificationId } from "../src/bridge/pushNotifications.js";
 
 test("a fault trip is named even when the motor still holds an earlier fault", () => {
   // Phase loss (5) tripping while phase-reversed (7) is still the active fault.
@@ -89,4 +89,27 @@ test("water level: Low, Sufficient and Full are pushed, with the % and the unit"
   assert.equal(buildNotification("n", 2, { event: 83, band: 2, pct: 76, fault: 0 }).body, "Water level sufficient - 76 %");
   assert.equal(buildNotification("n", 1, { event: 83, band: 3, pct: 96, fault: 0, co: "1B" }).body, "Water level FULL - 96 %");
   assert.equal(buildNotification("n", 1, { event: 83, fault: 0 }).title, "Water level");
+});
+
+test("iPhones get a visible alert with the same text; the id matches the iPhone app's", () => {
+  const trip = { pump: "B", event: 5, state: 2, fault: 5, ts: 1790000000 };
+  const a = apnsConfig("farm0001", "node01", "2", trip);
+  assert.deepEqual(a.payload.aps.alert, buildNotification("node01", "2", trip));
+  assert.equal(a.payload.aps["thread-id"], "farm0001");
+  assert.equal(a.payload.aps["mutable-content"], 1);
+  assert.equal(a.payload.aps["interruption-level"], "time-sensitive");
+  assert.equal(a.headers["apns-push-type"], "alert");
+  assert.equal(a.headers["apns-priority"], "10");
+  // Same fields, same order as IrrigoCore's AlertNotificationContent.notificationId.
+  assert.equal(a.headers["apns-collapse-id"], "a-farm0001-2-5-5-1790000000-0");
+
+  const opened = apnsConfig("farm0001", "n", "1", { event: 48, fault: 0, valve: 3, ts: 1790000001 });
+  assert.equal(opened.payload.aps["interruption-level"], "active");
+  assert.equal(opened.headers["apns-collapse-id"], "a-farm0001-1-48-0-1790000001-3");
+
+  // Missing fields count as 0; an over-long id is left out rather than cut.
+  assert.equal(alertNotificationId("f", undefined, { event: 11 }), "a-f-1-11-0-0-0");
+  const long = apnsConfig("x".repeat(60), "n", "1", trip);
+  assert.equal(long.headers["apns-collapse-id"], undefined);
+  assert.equal(long.payload.aps.alert.title, "Motor 1");
 });
