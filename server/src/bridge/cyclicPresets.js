@@ -6,7 +6,9 @@ import { PUMP_LETTERS } from "./motorNumbers.js";
 // farmCyclicPresets/<farmId>_<pump>.
 
 export const MAX_PRESETS = 5;              // Irrigo's MAX_PRESETS_PER_PUMP
-export const MAX_PHASE_SEC = 24 * 3600;
+// The app takes any number of hours (a 48 h single run); one preset over the
+// limit used to get the farm's whole list refused.
+export const MAX_PHASE_SEC = 45 * 24 * 3600;
 
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 

@@ -189,6 +189,7 @@ async function main() {
     // After a freeze (task-watchdog reset): what each CPU ran and who held
     // the mesh lock then (hub firmware 1.0.2).
     if (h.wdt_note) console.log(`  at the freeze     ${h.wdt_note}`);
+    if (h.rtc_ok === false) console.log(`  clock chip: MISSING or unreadable (check the ${h.board === "v1" ? "DS3231 module" : "clock chip and its supply"}) - running on the server's time meanwhile`);
     console.log(`  link              ${h.transport || "-"}, signal ${h.signal_pct ?? "-"}%, server connects since boot ${h.mqtt_connects ?? "-"}, modem resets ${h.modem_resets ?? "-"}`);
     // Master 1.0.11+: on WiFi through the installer's hotspot ("irrigo") - the farm's own WiFi isn't set yet.
     if (h.wifi_installer) console.log(`  WiFi              on the installer's hotspot "irrigo"   <-- set the farm's own WiFi from the Irrigo app`);

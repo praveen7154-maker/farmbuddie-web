@@ -135,6 +135,30 @@ test("motor node with no time for over 10 min: node_clock_missing once", () => {
   assert.deepEqual(out, []);
 });
 
+test("motor node whose clock chip answers but can't be read (1.0.11: its time runs on its own timer): logged once", () => {
+  const d = createFailureDetector();
+  const found = [];
+  for (let m = 0; m <= 30; m++) {
+    const p = { device_uptime_sec: 1000 + m * 60, ts: 1793000000 + m * 60, rtc: "unreadable" };
+    for (const x of d.onMessage("0002", "motor2_status", p, m * 60000)) found.push(`${m}:${x.kind}:${x.detail.rtc}`);
+  }
+  assert.deepEqual(found, ["10:node_clock_missing:unreadable"]);
+});
+
+test("hub's own clock chip bad for over 10 min: hub_clock_bad once an episode, never for a short trouble", () => {
+  const d = createFailureDetector();
+  const h = (m, ok) => kinds(d.onMessage("0002", "health_health", { device_uptime_sec: 1000 + m * 60, board: "v2-s3", ...(ok === undefined ? {} : { rtc_ok: ok }) }, m * 60000));
+  const seen = [];
+  for (let m = 0; m <= 60; m += 5) for (const k of h(m, false)) seen.push(`${m}:${k}`);
+  assert.deepEqual(seen, ["10:hub:hub_clock_bad"]);
+  assert.deepEqual(h(65, true), []);
+  assert.deepEqual([...h(70, false), ...h(75, false), ...h(79, true), ...h(84, false), ...h(89, false)], []);   // short troubles
+  assert.deepEqual(h(94, false), ["hub:hub_clock_bad"]);
+  // An older hub that doesn't say: nothing.
+  const e = createFailureDetector();
+  for (let m = 0; m <= 60; m += 5) assert.deepEqual(e.onMessage("0003", "health_health", { device_uptime_sec: 1000 + m * 60 }, m * 60000), []);
+});
+
 test("hub: units joining its WiFi with no mesh link after (Dec 2026 hub firmware)", () => {
   const d = createFailureDetector();
   const t = 5_000_000;

@@ -42,6 +42,8 @@
 //                     (0 = never seen) (motor-node, Dec 2026 firmware)
 //   node_clock_missing a motor node has reported no time for over 10 min -
 //                     its clock chip (DS3231) is missing / unreadable ("rtc")
+//   hub_clock_bad     the hub's own clock chip missing / unreadable (health
+//                     rtc_ok false) for over 10 min: minutes, board
 //   voltage_spike     a motor's voltage reading far above its own normal (over
 //                     280 V and 1.25x): phase, v, normal, ratio, all_phases
 //                     (false + ~1.73x = the sensor reading phase-to-phase, not

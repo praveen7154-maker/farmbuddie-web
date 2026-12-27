@@ -7,7 +7,7 @@
 export const MAX_SEQUENCES = 5;      // Irrigo's MAX_VALVE_CYCLIC_PRESETS
 export const MAX_STEPS = 64;         // hub's MAX_VALVE_CYCLIC_STEPS (= MAX_VALVES)
 export const MAX_VALVE = 64;        // hub's MAX_VALVES (config.h)
-export const MAX_STEP_SEC = 24 * 3600;
+export const MAX_STEP_SEC = 45 * 24 * 3600;   // the app takes any number of hours
 
 const intIn = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 

@@ -90,6 +90,22 @@ export function createFailureDetector() {
       if (lo.via) detail.via = lo.via;
       out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
     }
+    // Its own clock chip missing or unreadable for over 10 min. The hub goes
+    // on with the server's time meanwhile, but after a power cut without the
+    // internet its schedules wait. Once per episode.
+    let clockBadSince = prev ? prev.clockBadSince ?? null : null;
+    let clockBadNoted = prev ? prev.clockBadNoted ?? false : false;
+    if (p.rtc_ok === false) {
+      if (clockBadSince === null) clockBadSince = atMs;
+      if (!clockBadNoted && atMs - clockBadSince >= NODE_CLOCK_MISSING_MS) {
+        out.push({ farmId, unit: "hub", kind: "hub_clock_bad", detail: {
+          minutes: Math.round((atMs - clockBadSince) / 60000), board: typeof p.board === "string" ? p.board : null, fw } });
+        clockBadNoted = true;
+      }
+    } else if (p.rtc_ok === true) {
+      clockBadSince = null;
+      clockBadNoted = false;
+    }
     const block = num(p.max_alloc_heap);
     let lowMemNoted = sameBoot ? prev.lowMemNoted : false;
     if (block !== null && block < LOW_BLOCK_BYTES && !lowMemNoted) {
@@ -157,7 +173,7 @@ export function createFailureDetector() {
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
       wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange,
-      outageKey, stackLowNoted };
+      outageKey, stackLowNoted, clockBadSince, clockBadNoted };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
@@ -212,10 +228,12 @@ export function createFailureDetector() {
     // missing or unreadable (the hub sends set_time within 30 s otherwise).
     // Motor-node firmware 1.0.2 keeps the hub's time in memory
     // without the chip ("rtc_soft"), so its ts isn't 0 - the chip still
-    // counts as missing while the status says "not_found". Once per
-    // episode - the time (and the chip) coming back ends it.
+    // counts as missing while the status says "not_found" (or, from 1.0.11
+    // on, "unreadable": it answers, but its time can't be trusted, and the
+    // unit runs on its own timer). Once per episode - the time (and the
+    // chip) coming back ends it.
     const ts = num(p.ts);
-    const chipMissing = p.rtc === "not_found";
+    const chipMissing = p.rtc === "not_found" || p.rtc === "unreadable";
     let noTimeSince = prev ? prev.noTimeSince : null;
     let clockNoted = prev ? prev.clockNoted : false;
     if (ts === 0 || chipMissing) {

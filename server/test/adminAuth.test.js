@@ -31,3 +31,12 @@ test("a valve sequence may use valves up to 64 (the hub's limit)", () => {
   assert.equal(validateSequences(seq(64))[0].steps[0].valve, 64);
   assert.throws(() => validateSequences(seq(65)));
 });
+
+test("a 48-hour (or longer) ON time and step is kept - one of them used to get the whole list refused", async () => {
+  const { validatePresets } = await import("../src/bridge/cyclicPresets.js");
+  const day = 24 * 3600;
+  assert.equal(validatePresets([{ name: "48 h", on_sec: 2 * day, off_sec: 600 }, { name: "Week", on_sec: 7 * day, off_sec: 0 }])[1].on_sec, 7 * day);
+  assert.throws(() => validatePresets([{ name: "A", on_sec: 0, off_sec: 600 }]));
+  assert.equal(validateSequences([{ name: "A", steps: [{ valve: 1, duration_sec: 2 * day }, { valve: 2, duration_sec: 10 * day }] }])[0].steps[1].duration_sec, 10 * day);
+  assert.throws(() => validateSequences([{ name: "A", steps: [{ valve: 1, duration_sec: 46 * day }] }]));
+});
