@@ -31,6 +31,9 @@ test("postgres stores work against a real database", { skip: url ? false : "set 
     const [row, ...rest] = await rep.samples("0001", ["motor1_status"], Date.now() - 60000, Date.now() + 1000);
     assert.equal(rest.length, 0);
     assert.deepEqual([row.event, row.ts, row.valve, row.previous_valve], ["41", "1794531000", "13", "2"]);   // reports.js: late alerts
+    const seen = new Date(row.recorded_at).getTime();
+    assert.deepEqual(await rep.edgeTimes("0001", "motor1_status", seen + 5, seen - 5), { before: seen, after: seen });
+    assert.deepEqual(await rep.edgeTimes("0001", "motor1_status", seen - 5, null), { before: null, after: null });
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 1 }]);
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 2 }]);
     assert.equal((await rep.savedDays("0001", "1", ["2026-10-12"])).get("2026-10-12").x, 2);
