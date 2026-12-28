@@ -16,6 +16,7 @@ import { pool } from "../src/bridge/postgres.js";
 import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failureLog.js";
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 import { reachability } from "../src/bridge/reachable.js";
+import { gsmOffLine } from "../src/bridge/gsmOff.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -230,6 +231,8 @@ async function main() {
         ` (${o.tries ?? 0} tries${o.fails ? `, ${o.fails} failed` : ""}${o.fail ? `, last at ${o.fail}` : ""}` +
         `${o.resets ? `, ${o.resets} modem reset(s)` : ""}${o.net_down ? ", GSM network seen down" : ""}${o.csq != null ? `, CSQ ${o.csq}` : ""})`);
     }
+    // Why GSM was off for minutes or more (hub 1.0.14) - kept over a power cut.
+    if (h.gsm_off && typeof h.gsm_off === "object") console.log(`  GSM off           ${gsmOffLine(h.gsm_off, ist, dur)}`);
     if (h.crash) console.log(`  last crash        ${h.crash}`);
     if (h.battery_mv !== undefined || h.supply_5v_mv !== undefined) {
       const parts = [];

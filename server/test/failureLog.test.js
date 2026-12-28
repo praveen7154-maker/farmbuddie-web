@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFailureDetector, HUB_SILENCE_MS } from "../src/bridge/failureDetect.js";
+import { gsmOffLine } from "../src/bridge/gsmOff.js";
 
 const kinds = (list) => list.map((x) => `${x.unit}:${x.kind}`);
 
@@ -254,6 +255,36 @@ test("hub: its record of a server link outage, once per record (hub 1.0.4)", () 
   assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 9900, last_outage: lo2 }, 900000), []);
   assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10200 }, 1200000), []);
   assert.deepEqual(d.onMessage("0001", "health_health", { device_uptime_sec: 10500, last_outage: lo2 }, 1500000), []);
+});
+
+test("hub GSM off record (gsm_off): logged once, when it is over", () => {
+  const d = createFailureDetector();
+  const at = 1798460000;                       // GSM lost
+  const end = (at + 43560) * 1000;             // 12.1 h later
+  const h = (id, up, ms, gsm_off) => d.onMessage(id, "health_health", { device_uptime_sec: up, fw_version: "1.0.14", ...(gsm_off ? { gsm_off } : {}) }, ms);
+  const g = { at, s: 43560, by: "power_on", last: "no_modem", tries: { no_modem: 1293, no_sim: 4 }, restarts: 8, power_ons: 1 };
+  // The bridge never saw this farm before, the record ended a minute ago: logged.
+  const r = h("0002", 300, end + 60000, g);
+  assert.deepEqual(kinds(r), ["hub:hub_reboot", "hub:hub_gsm_off"]);   // the power-on itself too
+  assert.deepEqual(r[1].detail, { s: 43560, why: "no_modem", by: "power_on", at, restarts: 8, power_ons: 1, tries: g.tries });
+  assert.deepEqual(h("0002", 600, end + 360000, g), []);              // repeated: once
+  assert.deepEqual(h("0002", 900, end + 660000), []);                 // gone
+  assert.deepEqual(h("0002", 1200, end + 960000, g), []);
+  // A bridge restart hours later only seeds; the next one is new.
+  assert.deepEqual(h("0003", 9000, end + 5 * 3600000, g), []);
+  assert.deepEqual(kinds(h("0003", 9300, end + 5.1 * 3600000, { ...g, at: at + 60000, s: 300, last: "no_net", tries: { no_net: 20 }, by: "retry" })), ["hub:hub_gsm_off"]);
+  // Still off (the farm is on WiFi): not logged until it is over.
+  assert.deepEqual(h("0001", 9000, end), []);
+  assert.deepEqual(h("0001", 9300, end + 300000, { at, s: 600, open: 1, last: "no_sim", tries: { no_sim: 9 } }), []);
+});
+
+test("farm report's GSM off line", () => {
+  const ist = () => "28/12/2026, 02:15:25", dur = (s) => `${(s / 3600).toFixed(1)} h`;
+  assert.equal(gsmOffLine({ at: 1, s: 43560, by: "power_on", last: "no_modem", tries: { no_modem: 1293, no_sim: 4 }, restarts: 8, power_ons: 1 }, ist, dur),
+    "28/12/2026, 02:15:25, 12.1 h - modem not answering (1293 tries, 4 with SIM not found, 8 restart(s) of the master unit, 1 power off/on), back by power off and on   <-- modem supply / wiring");
+  assert.equal(gsmOffLine({ s: 7200, open: 1, last: "no_sim", tries: { no_sim: 40 }, resets: 255 }, ist, dur),
+    "?, 2.0 h so far - SIM not found (40 tries, 255+ modem reset(s))   <-- SIM card / holder");
+  assert.equal(gsmOffLine({ s: 3600 }, ist, dur), "?, 1.0 h - reason unknown (? tries), back by ?");   // nothing more sent: no crash
 });
 
 test("hub task stack nearly used up: once per task per boot", () => {

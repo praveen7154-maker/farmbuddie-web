@@ -2,6 +2,7 @@
 // failureLog.js for what each kind means and where it is stored.
 
 import { PH, median, SPIKE_RATIO, SPIKE_MIN_V } from "./voltageCheck.js";
+import { gsmOffWhy } from "./gsmOff.js";
 
 const VOLT_HISTORY = 9;
 const VOLT_HISTORY_MIN = 5;
@@ -90,6 +91,21 @@ export function createFailureDetector() {
       if (lo.via) detail.via = lo.via;
       out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
     }
+    // GSM was off for minutes or more, and why (hub 1.0.14, gsm_off.h) - kept
+    // over a power cut and repeated for 24 h: logged once, when it is over.
+    // The first health after a bridge restart counts only if it just ended.
+    const go = p.gsm_off && typeof p.gsm_off === "object" && !p.gsm_off.open ? p.gsm_off : null;
+    const gsmOffKey = go ? `${num(go.at) ?? ""}:${num(go.s) ?? ""}` : (prev ? prev.gsmOffKey ?? null : null);
+    if (go) {
+      const endMs = num(go.at) !== null && num(go.s) !== null ? (num(go.at) + num(go.s)) * 1000 : null;
+      const isNew = prev ? gsmOffKey !== (prev.gsmOffKey ?? null) : endMs !== null && Math.abs(atMs - endMs) < FRESH_BOOT_SEC * 1000;
+      if (isNew) {
+        const detail = { s: num(go.s), why: gsmOffWhy(go), by: go.by ?? null };
+        for (const k of ["at", "restarts", "power_ons", "resets"]) if (num(go[k]) !== null) detail[k] = num(go[k]);
+        if (go.tries && typeof go.tries === "object") detail.tries = go.tries;
+        out.push({ farmId, unit: "hub", kind: "hub_gsm_off", detail });
+      }
+    }
     // Its own clock chip missing or unreadable for over 10 min. The hub goes
     // on with the server's time meanwhile, but after a power cut without the
     // internet its schedules wait. Once per episode.
@@ -173,7 +189,7 @@ export function createFailureDetector() {
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
       wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange,
-      outageKey, stackLowNoted, clockBadSince, clockBadNoted };
+      outageKey, gsmOffKey, stackLowNoted, clockBadSince, clockBadNoted };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {

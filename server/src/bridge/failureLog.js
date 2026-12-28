@@ -21,6 +21,12 @@
 //                     network...), tries and the last failing step, modem
 //                     resets, and what brought it back (reconnect,
 //                     modem_reset, reboot)
+//   hub_gsm_off       GSM was off for over 3 min (hub 1.0.14): why (no_modem =
+//                     the modem answered nothing, no_sim, no_net, no_data),
+//                     the failed tries by reason, the hub's restarts and power
+//                     cycles meanwhile, and what brought it back (retry,
+//                     modem_reset, restart, power_on). Kept in the hub's flash:
+//                     also there after its power was off.
 //   hub_low_memory    largest free heap block under 30 KB (once per boot)
 //   hub_stack_low     a task with under 1 KB of stack left (once per task per boot)
 //   hub_crash         the hub's last crash (core dump summary, as node_crash)
