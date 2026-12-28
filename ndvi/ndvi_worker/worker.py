@@ -56,7 +56,8 @@ def check_farm(conn, farm_id, search=stac.search, read=raster.read_farm, now=Non
     """Search for images the farm hasn't seen yet and process them, oldest first."""
     now = now or datetime.now(timezone.utc)
     started = now
-    zones = zones_lonlat(store.farm_zones(conn, farm_id))
+    points = store.farm_zones(conn, farm_id)
+    zones = zones_lonlat(points)
     if not zones:
         store.mark_checked(conn, farm_id, started, error="no valve zone with 3 or more points")
         return {}
@@ -74,14 +75,22 @@ def check_farm(conn, farm_id, search=stac.search, read=raster.read_farm, now=Non
         if scene.id in done:
             continue
         results[scene.id] = process_scene(conn, farm_id, scene, zones, read=read)
+        if store.zones_changed(conn, farm_id, points):
+            # Valves are mapped one after the other, and the first read takes a minute: the images
+            # read so far don't have the new land, so all of them are read again in the next round.
+            log.info("farm %s: land changed while reading - starting again with the new land", farm_id)
+            store.forget_farm_images(conn, farm_id)
+            break
     store.mark_checked(conn, farm_id, started)
     return results
 
 
-def water_backfill(conn):
-    """Farms with recent images read before leaf moisture existed: read those images again (once)."""
-    for farm_id in store.farms_missing_water(conn, config.BACKFILL_DAYS - 10):
-        log.info("farm %s: re-reading recent images for leaf moisture", farm_id)
+def backfill(conn):
+    """Recent images read before leaf moisture existed, or without one of the farm's valves
+    (land mapped while an older worker was reading): read again, once per worker start."""
+    days = config.BACKFILL_DAYS - 10
+    for farm_id in sorted(set(store.farms_missing_water(conn, days)) | set(store.farms_missing_valves(conn, days))):
+        log.info("farm %s: reading recent images again (leaf moisture or a valve is missing)", farm_id)
         store.forget_farm_images(conn, farm_id)
 
 
@@ -117,11 +126,11 @@ def run_forever():
         if not backfilled:
             # Once per start; tried again next round if it failed.
             try:
-                water_backfill(conn)
+                backfill(conn)
                 backfilled = True
             except Exception as e:  # noqa: BLE001
                 conn.rollback()
-                log.warning("water backfill check failed: %s", e)
+                log.warning("backfill check failed: %s", e)
         try:
             for farm_id in store.farms_due(conn, config.CHECK_HOURS):
                 check_farm(conn, farm_id)

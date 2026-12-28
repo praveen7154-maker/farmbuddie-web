@@ -39,6 +39,15 @@ def farm_zones(conn, farm_id):
     return {int(v): pts for v, pts in rows}
 
 
+def zones_changed(conn, farm_id, points_by_valve):
+    """True when the farm's mapped lands are no longer [points_by_valve] (farm_zones)."""
+    # A save under way in the bridge holds the farm's zone rows: wait for it, then look again.
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("SELECT valve FROM ndvi_zones WHERE farm_id = %s FOR SHARE", (farm_id,))
+    return farm_zones(conn, farm_id) != points_by_valve
+
+
 def farms_due(conn, check_hours, now=None):
     """Farms with zones whose last check is older than [check_hours], or that asked for a refresh."""
     now = now or datetime.now(timezone.utc)
@@ -155,6 +164,22 @@ def farms_missing_water(conn, within_days, now=None):
     with conn.cursor() as cur:
         cur.execute("""SELECT DISTINCT farm_id FROM ndvi_history
                         WHERE usable AND ndmi_usable IS NULL AND acquired_at >= %s""",
+                    (now - timedelta(days=within_days),))
+        rows = [r[0] for r in cur.fetchall()]
+    conn.rollback()
+    return rows
+
+
+def farms_missing_valves(conn, within_days, now=None):
+    """Farms with a mapped valve that a recent clear image was not read for - those images are read again once."""
+    now = now or datetime.now(timezone.utc)
+    with conn.cursor() as cur:
+        cur.execute("""SELECT DISTINCT fs.farm_id
+                         FROM ndvi_farm_scenes fs JOIN ndvi_scenes sc USING (scene_id)
+                         JOIN ndvi_zones z ON z.farm_id = fs.farm_id AND jsonb_array_length(z.points) >= 3
+                        WHERE fs.status = 'ok' AND sc.acquired_at >= %s
+                          AND NOT EXISTS (SELECT 1 FROM ndvi_history h WHERE h.farm_id = z.farm_id
+                                             AND h.valve = z.valve AND h.scene_id = fs.scene_id)""",
                     (now - timedelta(days=within_days),))
         rows = [r[0] for r in cur.fetchall()]
     conn.rollback()
