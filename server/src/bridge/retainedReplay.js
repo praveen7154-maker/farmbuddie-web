@@ -10,6 +10,8 @@
 // stored as a new message and marked the farm seen; the farm report counted
 // it as its last message too.
 
+import { isSessionReplay } from "./sessionReplay.js";
+
 const RETAINED_REPLAY_WINDOW_MS = 15 * 1000;
 
 // The retain flag alone can't say so: some brokers keep it set on live
@@ -24,4 +26,20 @@ export function isRetainedReplay(packet, subscribedAtMs, now = Date.now()) {
 // not mirrored (that would mark the farm seen), no config sync from it.
 export function dropReplay(category) {
   return category !== "valves";
+}
+
+// Where a valves / sensors snapshot comes from:
+//   "retained"  the broker's copy of the farm's last snapshot, handed over
+//               because this bridge just subscribed: refreshes the copy for
+//               phones, is no new event
+//   "kept"      sent while the bridge was away (sessionReplay.js): history
+//               only, not the present
+//   "live"      sent now
+// Retained is asked first. Its "ts" is old too, so after a restart it used to
+// pass for a kept one: farm 0002, 28 Dec 2026, silent since 02:15 - stored
+// again at the 13:03 restart, the farm report's "last message" 13:03, and the
+// phones got no copy at all.
+export function snapshotSource(packet, payload, { subscribedAtMs, sessionResumedAtMs }, now = Date.now()) {
+  if (isRetainedReplay(packet, subscribedAtMs, now)) return "retained";
+  return isSessionReplay(payload, sessionResumedAtMs, now) ? "kept" : "live";
 }

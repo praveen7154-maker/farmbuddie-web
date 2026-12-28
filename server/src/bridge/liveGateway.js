@@ -22,7 +22,9 @@ const subscribers = new Map();
 // farm's latest back to mqttBridge.js whenever it (re)subscribes.
 const lastValves = new Map();
 
-export function rememberValves(farmId, message) {
+// onlyIfNewer: a copy the broker re-sent never replaces a newer one held.
+export function rememberValves(farmId, message, { onlyIfNewer = false } = {}) {
+  if (message && onlyIfNewer && Number(lastValves.get(farmId)?.payload?.ts) > Number(message.payload?.ts)) return;
   if (message) lastValves.set(farmId, message);
   else lastValves.delete(farmId);
 }

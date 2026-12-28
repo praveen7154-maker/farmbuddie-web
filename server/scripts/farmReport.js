@@ -15,6 +15,7 @@
 import { pool } from "../src/bridge/postgres.js";
 import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failureLog.js";
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
+import { reachability } from "../src/bridge/reachable.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -136,6 +137,13 @@ async function voltageCheck(eventType, prefix = "voltage") {
   return lines;
 }
 
+// A message stored long after the hub made it (its own "ts"): up to 28 Dec
+// 2026 every server restart stored a silent farm's old valves snapshot once
+// more, with the time of the restart. Not a sign of life. Health always
+// counts - a hub whose clock is wrong is still heard.
+const STORED_LATE = `(event_type <> 'health_health' AND CASE WHEN payload->>'ts' ~ '^[0-9]{10}$'
+  THEN recorded_at - to_timestamp((payload->>'ts')::bigint) > interval '10 minutes' ELSE false END)`;
+
 async function latest(eventType, extraWhere = "") {
   const { rows } = await pool.query(
     `SELECT payload, recorded_at FROM device_events
@@ -143,6 +151,10 @@ async function latest(eventType, extraWhere = "") {
       ORDER BY recorded_at DESC LIMIT 1`, [farmId, eventType]);
   return rows[0] || null;
 }
+
+// The newest snapshot by when the hub made it; if every one was stored late
+// (the hub's clock is wrong), simply the newest.
+const latestSnapshot = async (eventType) => (await latest(eventType, `AND NOT ${STORED_LATE}`)) || (await latest(eventType));
 
 async function runBackfill() {
   await ensureFailureSchema();
@@ -179,7 +191,7 @@ async function main() {
   const health = await latest("health_health");
   const status = await latest("motor1_status", "AND NOT (payload ? 'event')");
   const lastAny = (await pool.query(
-    `SELECT max(recorded_at) AS at FROM device_events WHERE farm_id = $1 AND recorded_at > now() - interval '15 days'`, [farmId])).rows[0]?.at;
+    `SELECT max(recorded_at) AS at FROM device_events WHERE farm_id = $1 AND recorded_at > now() - interval '15 days' AND NOT ${STORED_LATE}`, [farmId])).rows[0]?.at;
   console.log("HUB");
   console.log(`  last message      ${ist(lastAny)} (${ago(lastAny)})${lastAny && Date.now() - new Date(lastAny) > 15 * 60000 ? "   <-- OFFLINE" : ""}`);
   if (health) {
@@ -196,19 +208,18 @@ async function main() {
     // Reachable: the hub sends health every 5 min - a gap over 7 min is time
     // the farmer couldn't reach it (link down, power off, restarting).
     {
+      const nowMs = Date.now(), fromMs = nowMs - days * 86400000;
       const { rows: hs } = await pool.query(
-        `SELECT recorded_at FROM device_events WHERE farm_id = $1 AND event_type = 'health_health'
-            AND recorded_at > now() - make_interval(days => $2) ORDER BY recorded_at`, [farmId, days]);
-      if (hs.length > 1) {
-        let down = 0, gaps = 0, longest = 0;
-        for (let i = 1; i < hs.length; i++) {
-          const g = (new Date(hs[i].recorded_at) - new Date(hs[i - 1].recorded_at)) / 60000;
-          if (g > 7) { down += g - 5; gaps++; longest = Math.max(longest, g); }
-        }
-        const span = (new Date(hs[hs.length - 1].recorded_at) - new Date(hs[0].recorded_at)) / 60000;
-        const pct = span > 0 ? 100 * (1 - down / span) : 100;
-        console.log(`  reachable         ${pct.toFixed(2)}% of the window - ${gaps} gap(s), ${Math.round(down)} min down, longest ${Math.round(longest)} min` +
-          `${pct < 99 ? "   <-- under 99 %" : ""}`);
+        `(SELECT recorded_at FROM device_events WHERE farm_id = $1 AND event_type = 'health_health'
+            AND recorded_at <= $2 ORDER BY recorded_at DESC LIMIT 1)
+         UNION ALL
+         (SELECT recorded_at FROM device_events WHERE farm_id = $1 AND event_type = 'health_health'
+            AND recorded_at > $2 ORDER BY recorded_at)
+         ORDER BY recorded_at`, [farmId, new Date(fromMs)]);
+      const r = reachability(hs.map((x) => new Date(x.recorded_at).getTime()), { fromMs, nowMs });
+      if (r) {
+        console.log(`  reachable         ${r.pct.toFixed(2)}% of the window - ${r.gaps} gap(s), ${dur(Math.round(r.downMin * 60))} down, longest ${dur(Math.round(r.longestMin * 60))}` +
+          `${r.downNow ? "   <-- away now" : r.pct < 99 ? "   <-- under 99 %" : ""}`);
       }
     }
     // The hub's own record of its last server link outage (hub 1.0.4).
@@ -328,7 +339,7 @@ async function main() {
     const { rows: vs } = await pool.query(
       `SELECT payload, recorded_at FROM device_events WHERE farm_id = $1 AND event_type = 'valves_status'
          AND recorded_at > now() - make_interval(days => $2) ORDER BY recorded_at`, [farmId, days]);
-    const last = vs.length ? vs[vs.length - 1] : await latest("valves_status");
+    const last = await latestSnapshot("valves_status");
     const units = Array.isArray(last?.payload?.units) ? last.payload.units : [];
     if (units.length) {
       // Online / offline changes per unit across the window's snapshots.
@@ -376,7 +387,7 @@ async function main() {
 
   // ---- sensor units (sensors topic, master unit 1.0.4: Water-Level) ----
   {
-    const last = await latest("sensors_status");
+    const last = await latestSnapshot("sensors_status");
     const units = Array.isArray(last?.payload?.units) ? last.payload.units : [];
     if (units.length) {
       console.log("\nSENSOR UNITS");
