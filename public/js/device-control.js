@@ -478,11 +478,36 @@ function selectMotor(n) {
  * on readings minutes old unless the Irrigo app happened to be open too.
  * Same as the app: ask the hub and each paired motor node when the page
  * opens or comes back on screen, then every minute while it stays there;
- * nothing while it's in the background. */
+ * nothing while it's in the background, or after IDLE_PAUSE_MS with nobody
+ * at it: left open on a laptop overnight, this page once held a farm at its
+ * 10 s rate for 11 hours, all on the hub's SIM. */
 const KEEPALIVE_MS = 60 * 1000;
+const IDLE_PAUSE_MS = 10 * 60 * 1000;
 let lastKeepaliveMs = 0;
+let lastUsedMs = Date.now();
+let mouseAt = "";
+
+function idlePaused() {
+  const paused = Date.now() - lastUsedMs >= IDLE_PAUSE_MS;
+  const bar = $("livePaused");
+  if (bar && bar.hidden === paused) bar.hidden = !paused;
+  return paused;
+}
+
+function pageUsed(e) {
+  if (e?.type === "pointermove") {
+    // The browser reports a "move" when the page changes under a mouse lying still.
+    const at = `${e.screenX},${e.screenY}`;
+    if (at === mouseAt) return;
+    mouseAt = at;
+  }
+  const wasPaused = idlePaused();
+  lastUsedMs = Date.now();
+  if (wasPaused) keepalive();   // asks at once, and takes the note away
+}
 
 function keepalive() {
+  if (idlePaused()) return;
   if (!auth?.currentUser || !farm?.controller?.uniqueId || document.visibilityState !== "visible") return;
   if (Date.now() - lastKeepaliveMs < KEEPALIVE_MS) return;
   lastKeepaliveMs = Date.now();
@@ -497,7 +522,13 @@ export function initDeviceControl(firebaseAuth) {
   auth = firebaseAuth;
   renderCalTable();
   setInterval(keepalive, 5000);
-  document.addEventListener("visibilitychange", keepalive);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") pageUsed();   // somebody came back to it
+    keepalive();
+  });
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "scroll"]) {
+    document.addEventListener(type, pageUsed, { passive: true, capture: true });
+  }
 
   const on = (id, fn) => $(id)?.addEventListener("click", fn);
 
