@@ -1,7 +1,7 @@
 import mqtt from "mqtt";
 import { config } from "../config.js";
 import { valvesChangeKey } from "./valvesChange.js";
-import { insertEvent } from "./postgres.js";
+import { insertEvent, isSnapshotStored } from "./postgres.js";
 import { noteDeviceMessage } from "./failureLog.js";
 import { noteCommandSent, noteCommandReply } from "./cmdLog.js";
 import { mirrorStatus, mirrorHealth, mirrorValves } from "./firestoreMirror.js";
@@ -12,7 +12,7 @@ import { createTnebSync, loadFarmElectrical } from "./farmElectrical.js";
 import { createSmsSync, loadMainFarmerNumber } from "./farmSms.js";
 import { db } from "../firebaseAdmin.js";
 import { normalizeMotorNum } from "./motorNumbers.js";
-import { isRetainedReplay as isReplayAfterSubscribe, dropReplay } from "./retainedReplay.js";
+import { isRetainedReplay as isReplayAfterSubscribe, dropReplay, snapshotSource } from "./retainedReplay.js";
 import { bridgeConnectOptions, isSessionReplay } from "./sessionReplay.js";
 import { createPartCollector, backupUpdate } from "../settingsBackup.js";
 import { findControllerByFarmId } from "../deviceBinding.js";
@@ -161,6 +161,7 @@ export function connectBridge() {
 
   client.on("connect", (connack) => {
     sessionResumedAtMs = connack?.sessionPresent ? Date.now() : 0;
+    keptValvesSeen.clear();
     console.log(connack?.sessionPresent
       ? "[bridge] connected to TBMQ - session kept, messages from while the bridge was away follow"
       : "[bridge] connected to TBMQ");
@@ -200,9 +201,9 @@ async function handleMessage(topic, messageBuf, packet) {
   // whenever this bridge (re)subscribes. That replay only refreshes the
   // copy handed to phones on connect - it isn't a new event to store.
   if (category === "valves") {
-    const kept = isKeptForUs(peekJson(messageBuf));
-    if (!isRetainedReplay(packet) && !kept) await noteDeviceMessage(farmId, "valves_status", null);   // the hub is alive (failureLog.js)
-    await handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay(packet), kept);
+    const source = snapshotSource(packet, peekJson(messageBuf), { subscribedAtMs, sessionResumedAtMs });
+    if (source === "live") await noteDeviceMessage(farmId, "valves_status", null);   // the hub is alive (failureLog.js)
+    await handleValvesMessage(farmId, nodeId, topic, messageBuf, source === "retained", source === "kept");
     return;
   }
 
@@ -216,9 +217,10 @@ async function handleMessage(topic, messageBuf, packet) {
     }
     // Kept by the broker while the bridge was away: history only - not the
     // copy handed to phones, not sent to them (sessionReplay.js).
-    const kept = isKeptForUs(payload);
+    const source = snapshotSource(packet, payload, { subscribedAtMs, sessionResumedAtMs });
+    const kept = source === "kept";
     if (!kept) rememberSensors(farmId, payload ? { topic, payload } : null);
-    if (isRetainedReplay(packet)) return;
+    if (source === "retained") return;
     if (!kept) broadcastToFarm(farmId, { topic, payload });
     if (payload) {
       try {
@@ -355,6 +357,24 @@ const VALVES_MIRROR_MIN_MS = 60 * 1000;
 const lastValvesMirror = new Map(); // farmId -> { key, at }
 
 
+// A valves snapshot from before this bridge connected goes into the history
+// once: not again when the broker hands over both its kept message and its
+// retained copy, nor at every restart while the farm is silent. Over a day
+// old (a farm away for weeks, its rows long cleaned up): never.
+const KEPT_VALVES_MAX_AGE_MS = 24 * 3600 * 1000;
+const keptValvesSeen = new Set(); // `${farmId}|${ts}` since the last connect
+async function storeKeptValves(farmId, nodeId, payload) {
+  const key = `${farmId}|${payload.ts}`;
+  if (keptValvesSeen.has(key) || Date.now() - payload.ts * 1000 > KEPT_VALVES_MAX_AGE_MS) return;
+  keptValvesSeen.add(key);
+  try {
+    if (await isSnapshotStored(farmId, "valves_status", payload.ts)) return;
+    await insertEvent({ farmId, nodeId, eventType: "valves_status", payload });
+  } catch (err) {
+    console.error("[bridge] postgres insert failed:", err);
+  }
+}
+
 async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetainedReplay, kept = false) {
   // Zero-length retained publish = the hub turned valve mode off.
   if (messageBuf.length === 0) {
@@ -380,15 +400,17 @@ async function handleValvesMessage(farmId, nodeId, topic, messageBuf, isRetained
   if (kept) {
     // Kept by the broker while the bridge was away: history only - the
     // phones and the mirror get the present (sessionReplay.js).
-    try {
-      await insertEvent({ farmId, nodeId, eventType: "valves_status", payload });
-    } catch (err) {
-      console.error("[bridge] postgres insert failed:", err);
-    }
+    await storeKeptValves(farmId, nodeId, payload);
+    return;
+  }
+  if (isRetainedReplay) {
+    rememberValves(farmId, { topic, payload }, { onlyIfNewer: true });
+    // Some brokers leave the retain flag on what they kept for us too: then
+    // this is the only copy of a change made while the bridge was away.
+    if (isKeptForUs(payload)) await storeKeptValves(farmId, nodeId, payload);
     return;
   }
   rememberValves(farmId, { topic, payload });
-  if (isRetainedReplay) return;
 
   broadcastToFarm(farmId, { topic, payload });
   try {

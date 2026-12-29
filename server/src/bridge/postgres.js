@@ -49,6 +49,18 @@ export async function insertEvent({ farmId, nodeId, eventType, payload }) {
   );
 }
 
+// Whether a snapshot (by the hub's own "ts") is in the history already - the
+// broker's copy of it may come again, see retainedReplay.js.
+export async function isSnapshotStored(farmId, eventType, ts) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM device_events
+      WHERE farm_id = $1 AND event_type = $2 AND recorded_at >= to_timestamp($3::bigint) - interval '1 hour'
+        AND payload->>'ts' = $3::text LIMIT 1`,
+    [farmId, eventType, String(ts)]
+  );
+  return rows.length > 0;
+}
+
 // Newest 5000 in the window, returned oldest-first. Taking the first 5000
 // in ascending order cut off the most recent events whenever a window held
 // more than that (a busy day of 15s status reports does).

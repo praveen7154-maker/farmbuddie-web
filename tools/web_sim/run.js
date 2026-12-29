@@ -741,6 +741,65 @@ await run("10b. Device view - restart a motor's controller, with ack and back-on
   h.device.onCommand = null;
 });
 
+// The page asks the farm for live readings every minute, which holds the hub
+// at its 10 s rate (SIM data). Left open with nobody at it, it must stop:
+// a tab open on a laptop overnight kept farm 0002 at it for 11 hours.
+await run("10c. Device view - live updates pause after 10 minutes with nobody at the page", async () => {
+  await go("/admin/index.html");   // the last phase's device page would ask the farm too
+  const p = await newPage(context, issues);
+  try {
+    await p.clock.install();
+    const pageNow = () => p.evaluate(() => Date.now());
+    const asked = () => h.log.commands.filter((c) => c.cmd === "get_status" && c.farmId === "0001").length;
+    // Time passes on the page (its timers fire), while the farm keeps reporting.
+    const pass = async (minutes) => {
+      for (let s = 0; s < minutes * 60; s += 5) {
+        await p.clock.fastForward(5000);
+        if (s % 60 === 0) {
+          const rec = h.mem.raw(`farmers/${FARM1.id}`);
+          rec.deviceStatus.lastSeen = { __ts: Date.now() };
+          rec.deviceStatus.motor1.v.r = 225 + (s / 60) % 10;
+          h.mem.put(`farmers/${FARM1.id}`, rec);
+        }
+      }
+      await p.waitForTimeout(300);
+    };
+    const pausedShown = () => p.isVisible("#livePaused");
+    const base = asked();
+    await p.goto(page.url().replace(/^(https?:\/\/[^/]+).*/, `$1/admin/device-view.html?id=${FARM1.id}`));
+    await until(async () => asked() > base, 8000, "the first question to the farm");
+    await p.mouse.move(300, 300);
+    const motors = asked() - base;                // the hub, and each paired motor unit
+    const n0 = asked(), t0 = await pageNow();
+    await pass(8);                               // (the real seconds this takes count too)
+    const times = (asked() - n0) / motors, min = (await pageNow() - t0) / 60000;
+    check("in use: the farm is asked every minute", min < 9.8 && Math.abs(times - min) <= 1.2, `${times} times in ${min.toFixed(1)} min, ${motors} unit(s)`);
+    check("no pause note while it is live", !(await pausedShown()));
+    await pass(3);
+    const n2 = asked();
+    check("after 10 min with nobody there the page says it is paused", await pausedShown());
+    await p.screenshot({ path: path.join(OUT, "live-paused.png") }).catch(() => {});
+    await pass(60);
+    check("paused: nothing is asked for an hour, though reports still come in", asked() === n2, `${asked() - n2} sent`);
+    // A page changing under a mouse lying still: the browser reports a move to the same place.
+    await p.evaluate(() => document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, screenX: 7, screenY: 7 })));
+    await pass(11);
+    const n3 = asked();
+    await p.evaluate(() => document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, screenX: 7, screenY: 7 })));
+    await pass(3);
+    check("a mouse lying still does not wake it", asked() === n3 && await pausedShown());
+    await p.mouse.move(420, 360);
+    await until(async () => asked() > n3, 8000, "a question after the mouse moved");
+    check("moving the mouse: the farm is asked at once, the note goes", !(await pausedShown()), `${asked() - n3} sent`);
+    await pass(11);
+    const n4 = asked();
+    check("paused again after another 10 min", await pausedShown());
+    await p.keyboard.press("Shift");
+    await until(async () => asked() > n4, 8000, "a question after a key");
+    check("a key wakes it too", !(await pausedShown()));
+  } finally { await p.close(); }
+});
+
 await run("11. Firmware OTA - sign, upload, release, history", async () => {
   await go("/admin/ota.html");
   await until(async () => (await page.$$("#farmBody .farmPick")).length > 0, 8000, "the farm list");
@@ -1006,8 +1065,11 @@ await run("14. Other menus - VPS status, pricing, home search, theme, sign out",
     await page.waitForTimeout(1200);
   });
   check("sign out goes to the login page", /login\.html/.test(page.url()), page.url());
-  await go("/admin/index.html");
-  await page.waitForTimeout(1200);
+  // (the page sends itself to the login page: the same cut-short animation)
+  await expecting([/Transition was aborted/], async () => {
+    await go("/admin/index.html");
+    await page.waitForTimeout(1200);
+  });
   check("after sign out an admin page needs a login again", /login\.html/.test(page.url()), page.url());
 });
 

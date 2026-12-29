@@ -36,6 +36,21 @@ export const pgReportStore = {
     return rows;
   },
 
+  // When this event type was last seen before / first seen from the given
+  // times on (null = never), for a server link gone for longer than a day.
+  async edgeTimes(farmId, eventType, beforeMs, fromMs) {
+    const one = async (cond, order, ms) => {
+      if (ms === null) return null;
+      const { rows } = await pool.query(
+        `SELECT recorded_at FROM device_events WHERE farm_id = $1 AND event_type = $2 AND recorded_at ${cond} $3
+         ORDER BY recorded_at ${order} LIMIT 1`,
+        [farmId, eventType, new Date(ms)]
+      );
+      return rows.length ? new Date(rows[0].recorded_at).getTime() : null;
+    };
+    return { before: await one("<", "DESC", beforeMs), after: await one(">=", "ASC", fromMs) };
+  },
+
   async savedDays(farmId, motor, dayKeys) {
     if (dayKeys.length === 0) return new Map();
     const { rows } = await pool.query(

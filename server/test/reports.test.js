@@ -44,6 +44,15 @@ function scenario() {
   return { samples: rows.map(toSample), valveSamples: vrows.map(toSample) };
 }
 
+// reportStore.js edgeTimes() over an array of rows.
+const edgeTimesOf = (rows, wall = () => Infinity) => async (farm, type, beforeMs, fromMs) => {
+  const ts = rows.filter((r) => r.event_type === type && r.recorded_at.getTime() <= wall()).map((r) => r.recorded_at.getTime());
+  return {
+    before: beforeMs === null ? null : ts.filter((t) => t < beforeMs).at(-1) ?? null,
+    after: fromMs === null ? null : ts.find((t) => t >= fromMs) ?? null
+  };
+};
+
 test("day boundaries are India local days", () => {
   assert.equal(dayKey(Date.parse("2026-10-07T18:29:00Z")), "2026-10-07");
   assert.equal(dayKey(Date.parse("2026-10-07T18:31:00Z")), "2026-10-08");
@@ -205,6 +214,7 @@ test("service: saved days are reused, finished days are saved, today is live", a
       rawQueries++;
       return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to && r.recorded_at.getTime() <= wall());
     },
+    edgeTimes: edgeTimesOf(raw, () => wall()),
     async savedDays(farm, motor, keys) { return new Map(keys.filter((k) => savedRows.has(k)).map((k) => [k, savedRows.get(k)])); },
     async saveDays(farm, motor, days) { for (const d of days) savedRows.set(d.day, d); },
     async activeMotors() { return [{ farmId: "0001", motor: "1" }]; }
@@ -260,6 +270,7 @@ test("valve -> motor map: each motor's report gets only its own valves", async (
     async samples(farm, types, from, to) {
       return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to);
     },
+    edgeTimes: edgeTimesOf(raw),
     async savedDays() { return new Map(); },
     async saveDays() {},
     async activeMotors() { return []; }
@@ -278,4 +289,55 @@ test("valve -> motor map: each motor's report gets only its own valves", async (
   const p2 = await svc.getReport("0001", "2", D1, D1);
   assert.deepEqual(p1.totals.valves.map((v) => v.valve), [1, 3]);
   assert.deepEqual(p2.totals.valves, []);
+});
+
+// The motor on for days (48 h and more), the hub's run counter with it.
+test("a run over several midnights, also with the server link gone for over a day in it", async () => {
+  const days = ["2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10"];
+  const t0 = dayStartMs(days[0]);
+  const HOUR = 3600000;
+  const run = async (onH, hours, quietFromH = 0, quietToH = 0, fault = 0) => {
+    const raw = [];
+    let rt = 1000;
+    for (let m = 0; m < 5 * 1440; m += 2) {
+      const h = m / 60, on = h >= onH && h < onH + hours;
+      if (on) rt += 120;
+      if (h >= quietFromH && h < quietToH) continue;
+      raw.push(status(t0 + m * 60000, on ? 1 : 0, { rt, mode: on ? "manual" : null, fault: h === onH + hours ? fault : 0 }));
+    }
+    let clock = 0;
+    const savedRows = new Map();
+    const store = {
+      async samples(farm, types, from, to) { return raw.filter((r) => types.includes(r.event_type) && r.recorded_at >= from && r.recorded_at < to && r.recorded_at.getTime() <= clock); },
+      edgeTimes: edgeTimesOf(raw, () => clock),
+      async savedDays(farm, motor, keys) { return new Map(keys.filter((k) => savedRows.has(k)).map((k) => [k, savedRows.get(k)])); },
+      async saveDays(farm, motor, ds) { for (const d of ds) savedRows.set(d.day, d); },
+      async activeMotors(from, to) { return raw.some((r) => r.recorded_at >= from && r.recorded_at < to && r.recorded_at.getTime() <= clock) ? [{ farmId: "0001", motor: "1" }] : []; }
+    };
+    const svc = createReportService({ store, now: () => clock, log: { log() {}, error() {} } });
+    // Hour after hour as on the server, nobody opening Reports.
+    for (clock = t0 + HOUR / 2; clock < t0 + 5 * 24 * HOUR; clock += HOUR) await svc.rollUp();
+    const saved = days.slice(0, 4).map((d) => savedRows.get(d));
+    clock = t0 + 5 * 24 * HOUR - HOUR;
+    const opened = (await svc.getReport("0001", "1", days[0], days[3])).days;
+    for (const list of [saved, opened]) {
+      assert.deepEqual(list.map((d) => d.runSec / 3600), opened.map((d) => d.runSec / 3600));
+      assert.ok(list.every((d) => !d.open));
+    }
+    return opened;
+  };
+  const hoursOf = (ds) => ds.map((d) => Math.round(d.runSec / 360) / 10);   // the reports come every 2 min
+  const starts = (ds) => ds.map((d) => d.starts);
+  for (const [name, quiet] of [["no outage", []], ["10 h", [30, 40]], ["26 h: a whole day with no message", [22, 50]]]) {
+    const ds = await run(20, 50, ...quiet);
+    assert.deepEqual(hoursOf(ds), [4, 24, 22, 0], name);
+    assert.deepEqual(starts(ds), [1, 0, 0, 0], name);
+    assert.deepEqual(ds.map((d) => d.sessions.map((x) => x.endReason)), [[null], [null], ["stopped"], []], name);
+    assert.ok(ds.slice(0, 3).every((d) => d.hasData), name);
+  }
+  const dry = await run(20, 72, 0, 0, 1);
+  assert.deepEqual(hoursOf(dry), [4, 24, 24, 20]);
+  assert.equal(dry[3].sessions[0].endReason, "fault");
+  // It stopped inside the outage: the counter says how long it ran.
+  assert.deepEqual(hoursOf(await run(20, 20, 22, 50)), [4, 16, 0, 0]);
 });

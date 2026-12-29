@@ -3,6 +3,7 @@ NDVI_TEST_PG (a database whose name ends in "test"), e.g.
 NDVI_TEST_PG=postgres://fbtest:fbtest@127.0.0.1:5432/ndvitest python -m pytest tests
 """
 import io
+import json
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -107,6 +108,16 @@ def synthetic_farm(values, clouds=None, zones_m=None):
         ndvi[m] = np.nan
     return FarmRaster(crs=UTM, transform=t, ndvi=ndvi, valid=valid, cloud=cloud,
                       nodata=np.zeros((h, w), dtype=bool), zones_native=zones_m)
+
+
+def boxes(valves):
+    """A 60 x 60 m land for each valve, side by side on synthetic_farm's grid (at most 9)."""
+    from shapely.geometry import box
+    out = {}
+    for i, v in enumerate(sorted(valves)):
+        x, y = 500010 + (i % 3) * 65, 1300010 + (i // 3) * 65
+        out[v] = box(x, y, x + 60, y + 60)
+    return out
 
 
 def test_zone_uses_inner_pixels_only():
@@ -252,7 +263,7 @@ def put_zones(conn, farm, zones):
     with conn.cursor() as cur:
         for v, pts in zones.items():
             cur.execute("INSERT INTO ndvi_zones (farm_id, valve, points) VALUES (%s, %s, %s::jsonb)",
-                        (farm, v, __import__("json").dumps(pts)))
+                        (farm, v, json.dumps(pts)))
     conn.commit()
 
 
@@ -339,6 +350,121 @@ def test_maps_are_pruned(conn, monkeypatch):
         cur.execute("SELECT scene_id FROM ndvi_maps WHERE farm_id = '0006' ORDER BY acquired_at")
         assert [r[0] for r in cur.fetchall()] == ["S2X_TEST_3", "S2X_TEST_4"]
     conn.rollback()
+
+
+def bridge_saves(farm, zones):
+    """What the bridge does when the app saves lands (ndviStore.saveZones), on its own connection."""
+    c = store.connect(PG)
+    try:
+        with c.cursor() as cur:
+            cur.execute("SELECT valve FROM ndvi_zones WHERE farm_id = %s FOR UPDATE", (farm,))
+            for v, pts in zones.items():
+                cur.execute("""INSERT INTO ndvi_zones (farm_id, valve, points) VALUES (%s, %s, %s::jsonb)
+                               ON CONFLICT (farm_id, valve) DO UPDATE SET points = EXCLUDED.points""",
+                            (farm, v, json.dumps(pts)))
+                cur.execute("DELETE FROM ndvi_history WHERE farm_id = %s AND valve = %s", (farm, v))
+            cur.execute("DELETE FROM ndvi_farm_scenes WHERE farm_id = %s", (farm,))
+            cur.execute("DELETE FROM ndvi_maps WHERE farm_id = %s", (farm,))
+            cur.execute("""INSERT INTO ndvi_status (farm_id, refresh_requested) VALUES (%s, clock_timestamp())
+                           ON CONFLICT (farm_id) DO UPDATE SET refresh_requested = clock_timestamp(),
+                             last_obs_at = NULL, last_success_at = NULL""", (farm,))
+        c.commit()
+    finally:
+        c.close()
+
+
+def usable_per_valve(conn, farm):
+    with conn.cursor() as cur:
+        cur.execute("""SELECT z.valve, count(h.*) FILTER (WHERE h.usable) FROM ndvi_zones z
+                         LEFT JOIN ndvi_history h USING (farm_id, valve) WHERE z.farm_id = %s GROUP BY z.valve ORDER BY 1""", (farm,))
+        out = dict(cur.fetchall())
+    conn.rollback()
+    return out
+
+
+def images(conn, farm):
+    with conn.cursor() as cur:
+        cur.execute("SELECT status, count(*) FROM ndvi_farm_scenes WHERE farm_id = %s GROUP BY status", (farm,))
+        out = dict(cur.fetchall())
+    conn.rollback()
+    return out
+
+
+@needs_pg
+@pytest.mark.parametrize("save_at", [0, 4, 27])
+def test_land_mapped_while_the_images_are_read(conn, save_at):
+    """Farm 0002, 28 Dec: valves 1-3 mapped, the worker started, valves 4-6 mapped during its first
+    read of 28 images - 4-6 then had no reading at all, and stayed so until the next clear image."""
+    now = datetime.now(timezone.utc)
+    put_zones(conn, "0002", {v: sq(11.45, 77.68 + v * 0.001) for v in (1, 2, 3)})
+    scenes = []
+    for i in range(28):
+        s = scene(i, 1)
+        s.acquired_at = now - timedelta(days=28 * 4 - i * 4)
+        scenes.append(s)
+    clear = {s.id for i, s in enumerate(scenes) if i in (0, 1) or (i >= 4 and i % 12 in (4, 5, 6, 7, 8))}
+    saved = []
+
+    def read(sc, zones):
+        if sc is scenes[save_at] and not saved:
+            saved.append(1)
+            bridge_saves("0002", {v: sq(11.45, 77.68 + v * 0.001) for v in (4, 5, 6)})
+        return synthetic_farm({}, zones_m=boxes(zones), clouds=None if sc.id in clear else list(zones))
+
+    def search(bbox, start, end):
+        return [s for s in scenes if start <= s.acquired_at < end]
+
+    rounds = 0
+    while rounds < 5 and "0002" in store.farms_due(conn, 6, datetime.now(timezone.utc)):
+        worker.check_farm(conn, "0002", search=search, read=read)
+        rounds += 1
+    assert rounds == 2                                          # and then it rests
+    assert usable_per_valve(conn, "0002") == {v: 12 for v in range(1, 7)}
+    assert images(conn, "0002") == {"ok": 12, "cloudy": 16}
+    assert store.farms_missing_valves(conn, 110) == []
+
+
+@needs_pg
+def test_farm_left_without_some_valves_is_read_again_at_start(conn):
+    """What an older worker left behind (farm 0002: clear images without valves 4-6) heals at the next start."""
+    now = datetime.now(timezone.utc)
+    land = {v: sq(11.45, 77.68 + v * 0.001) for v in range(1, 7)}
+    put_zones(conn, "0002", land | {7: sq(11.45, 77.69)[:1]})      # valve 7 is only a pin: nothing to read
+    put_zones(conn, "0003", {1: land[1], 2: land[2]})
+    s = scene(1, 1)
+    s.acquired_at = now - timedelta(days=8)
+
+    def check(farm):
+        return worker.check_farm(conn, farm, search=lambda *a: [s], read=lambda sc, z: synthetic_farm({}, zones_m=boxes(z)))
+    check("0002"), check("0003")
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM ndvi_history WHERE farm_id = '0002' AND valve >= 4")
+    conn.commit()
+    assert store.farms_missing_valves(conn, 110) == ["0002"]
+    worker.backfill(conn)
+    assert store.farms_due(conn, 6) == ["0002"]
+    check("0002")
+    assert usable_per_valve(conn, "0002") == {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 0}
+    worker.backfill(conn)
+    assert store.farms_due(conn, 6) == []
+
+
+@needs_pg
+def test_zones_changed_waits_for_a_save_under_way(conn):
+    import threading
+    import time
+    before = {1: sq(11.45, 77.68)}
+    put_zones(conn, "0002", before)
+    assert not store.zones_changed(conn, "0002", before)
+    c = store.connect(PG)
+    with c.cursor() as cur:
+        cur.execute("SELECT valve FROM ndvi_zones WHERE farm_id = '0002' FOR UPDATE")
+        cur.execute("INSERT INTO ndvi_zones (farm_id, valve, points) VALUES ('0002', 2, %s::jsonb)", (json.dumps(sq(11.45, 77.69)),))
+    threading.Timer(0.4, c.commit).start()
+    t0 = time.monotonic()
+    assert store.zones_changed(conn, "0002", before)
+    assert time.monotonic() - t0 > 0.3
+    c.close()
 
 
 # ------------------------------------------------------------------ leaf moisture (NDMI)

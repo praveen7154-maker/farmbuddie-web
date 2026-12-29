@@ -48,6 +48,20 @@ a.back-industrial { text-decoration: none; }
 }
 a.back-industrial[hidden] { display: none; }
 
+/* LIVE UPDATES PAUSED (stays in view on a scrolled page; same in both themes) */
+.live-paused {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
+  background: #b45309;
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  font-size: 13.5px;
+}
+.live-paused[hidden] { display: none; }
+
 /* CARD */
 .card-industrial {
   background: rgba(255,255,255,0.7);

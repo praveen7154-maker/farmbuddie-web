@@ -9,7 +9,7 @@ const url = process.env.PG_TEST_URL;
 test("postgres stores work against a real database", { skip: url ? false : "set PG_TEST_URL to run" }, async () => {
   process.env.BRIDGE_PG_CONNECTION_STRING = url;
   const S = "../src/bridge/";
-  const { pool, ensureSchema, insertEvent, queryEvents, queryAlerts } = await import(S + "postgres.js");
+  const { pool, ensureSchema, insertEvent, isSnapshotStored, queryEvents, queryAlerts } = await import(S + "postgres.js");
   const { ensureOtaSchema, pgOtaStore: ota } = await import(S + "otaStore.js");
   const { ensureAnnouncementSchema, pgAnnouncementStore: ann } = await import(S + "announcementStore.js");
   const { ensureReportSchema, pgReportStore: rep } = await import(S + "reportStore.js");
@@ -28,9 +28,22 @@ test("postgres stores work against a real database", { skip: url ? false : "set 
     assert.equal((await queryEvents("0001", new Date(Date.now() - 60000))).length, 3);
     assert.equal((await queryAlerts("0001", new Date(Date.now() - 60000), 10)).length, 1);
     ok("device events insert / query / alerts");
+
+    // a valves snapshot the broker re-sends: known by the hub's own time
+    const snapTs = Math.floor(Date.now() / 1000) - 600;
+    assert.equal(await isSnapshotStored("0009", "valves_status", snapTs), false);
+    await insertEvent({ farmId: "0009", nodeId: "MOTOR_1", eventType: "valves_status", payload: { open: "1", ts: snapTs } });
+    assert.equal(await isSnapshotStored("0009", "valves_status", snapTs), true);
+    assert.equal(await isSnapshotStored("0009", "valves_status", snapTs + 1), false);
+    assert.equal(await isSnapshotStored("0009", "sensors_status", snapTs), false);
+    assert.equal(await isSnapshotStored("0008", "valves_status", snapTs), false);
+    ok("a stored snapshot is found by its own time, farm and type");
     const [row, ...rest] = await rep.samples("0001", ["motor1_status"], Date.now() - 60000, Date.now() + 1000);
     assert.equal(rest.length, 0);
     assert.deepEqual([row.event, row.ts, row.valve, row.previous_valve], ["41", "1794531000", "13", "2"]);   // reports.js: late alerts
+    const seen = new Date(row.recorded_at).getTime();
+    assert.deepEqual(await rep.edgeTimes("0001", "motor1_status", seen + 5, seen - 5), { before: seen, after: seen });
+    assert.deepEqual(await rep.edgeTimes("0001", "motor1_status", seen - 5, null), { before: null, after: null });
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 1 }]);
     await rep.saveDays("0001", "1", [{ day: "2026-10-12", x: 2 }]);
     assert.equal((await rep.savedDays("0001", "1", ["2026-10-12"])).get("2026-10-12").x, 2);

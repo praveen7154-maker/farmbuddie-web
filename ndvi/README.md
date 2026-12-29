@@ -30,6 +30,8 @@ bridge (Node, server/src/bridge/ndvi*.js) ── ndvi_zones table ──┐
    farm. It skips images it has already handled (`ndvi_farm_scenes`). The
    first check of a farm looks back 120 days (`NDVI_BACKFILL_DAYS`), so the
    farm gets a history right away.
+   If land is mapped while the images are being read, the read starts again
+   with the new land, so every valve gets the same history.
 2. **Read only the farm's pixels.** It reads B04 (red), B08 (near infrared)
    and SCL (scene classification) for a small window around the farm, about
    a hundred KB per image, not the ~1 GB product. It takes about 1.5 s per

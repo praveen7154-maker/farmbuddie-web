@@ -2,6 +2,7 @@
 // failureLog.js for what each kind means and where it is stored.
 
 import { PH, median, SPIKE_RATIO, SPIKE_MIN_V } from "./voltageCheck.js";
+import { gsmOffWhy } from "./gsmOff.js";
 
 const VOLT_HISTORY = 9;
 const VOLT_HISTORY_MIN = 5;
@@ -90,6 +91,37 @@ export function createFailureDetector() {
       if (lo.via) detail.via = lo.via;
       out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
     }
+    // GSM was off for minutes or more, and why (hub 1.0.14, gsm_off.h) - kept
+    // over a power cut and repeated for 24 h: logged once, when it is over.
+    // The first health after a bridge restart counts only if it just ended.
+    const go = p.gsm_off && typeof p.gsm_off === "object" && !p.gsm_off.open ? p.gsm_off : null;
+    const gsmOffKey = go ? `${num(go.at) ?? ""}:${num(go.s) ?? ""}` : (prev ? prev.gsmOffKey ?? null : null);
+    if (go) {
+      const endMs = num(go.at) !== null && num(go.s) !== null ? (num(go.at) + num(go.s)) * 1000 : null;
+      const isNew = prev ? gsmOffKey !== (prev.gsmOffKey ?? null) : endMs !== null && Math.abs(atMs - endMs) < FRESH_BOOT_SEC * 1000;
+      if (isNew) {
+        const detail = { s: num(go.s), why: gsmOffWhy(go), by: go.by ?? null };
+        for (const k of ["at", "restarts", "power_ons", "resets"]) if (num(go[k]) !== null) detail[k] = num(go[k]);
+        if (go.tries && typeof go.tries === "object") detail.tries = go.tries;
+        out.push({ farmId, unit: "hub", kind: "hub_gsm_off", detail });
+      }
+    }
+    // Its own clock chip missing or unreadable for over 10 min. The hub goes
+    // on with the server's time meanwhile, but after a power cut without the
+    // internet its schedules wait. Once per episode.
+    let clockBadSince = prev ? prev.clockBadSince ?? null : null;
+    let clockBadNoted = prev ? prev.clockBadNoted ?? false : false;
+    if (p.rtc_ok === false) {
+      if (clockBadSince === null) clockBadSince = atMs;
+      if (!clockBadNoted && atMs - clockBadSince >= NODE_CLOCK_MISSING_MS) {
+        out.push({ farmId, unit: "hub", kind: "hub_clock_bad", detail: {
+          minutes: Math.round((atMs - clockBadSince) / 60000), board: typeof p.board === "string" ? p.board : null, fw } });
+        clockBadNoted = true;
+      }
+    } else if (p.rtc_ok === true) {
+      clockBadSince = null;
+      clockBadNoted = false;
+    }
     const block = num(p.max_alloc_heap);
     let lowMemNoted = sameBoot ? prev.lowMemNoted : false;
     if (block !== null && block < LOW_BLOCK_BYTES && !lowMemNoted) {
@@ -157,7 +189,7 @@ export function createFailureDetector() {
     f.hub = { up: up ?? (prev ? prev.up : 0), atMs: up !== null ? atMs : (prev ? prev.atMs : null), connects, modemResets, lowMemNoted, crash: crash || (prev ? prev.crash : null),
       drops: mesh ? num(mesh.drops) : null, inboxDropped: mesh ? num(mesh.inbox_dropped) : null,
       wifiNoLink: mesh ? num(mesh.wifi_no_link) : null, busySkips: mesh ? num(mesh.busy_skips) : null, loraModuleNoted, loraChange,
-      outageKey, stackLowNoted };
+      outageKey, gsmOffKey, stackLowNoted, clockBadSince, clockBadNoted };
   }
 
   function onMotorNodesFlags(farmId, f, flags, atMs, out) {
@@ -212,10 +244,12 @@ export function createFailureDetector() {
     // missing or unreadable (the hub sends set_time within 30 s otherwise).
     // Motor-node firmware 1.0.2 keeps the hub's time in memory
     // without the chip ("rtc_soft"), so its ts isn't 0 - the chip still
-    // counts as missing while the status says "not_found". Once per
-    // episode - the time (and the chip) coming back ends it.
+    // counts as missing while the status says "not_found" (or, from 1.0.11
+    // on, "unreadable": it answers, but its time can't be trusted, and the
+    // unit runs on its own timer). Once per episode - the time (and the
+    // chip) coming back ends it.
     const ts = num(p.ts);
-    const chipMissing = p.rtc === "not_found";
+    const chipMissing = p.rtc === "not_found" || p.rtc === "unreadable";
     let noTimeSince = prev ? prev.noTimeSince : null;
     let clockNoted = prev ? prev.clockNoted : false;
     if (ts === 0 || chipMissing) {
