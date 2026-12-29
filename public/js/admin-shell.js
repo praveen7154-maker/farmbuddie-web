@@ -165,6 +165,8 @@
       desc: "Register new farmers, farms and devices", tone: "lime" },
     { id: "farmer-database", label: "Farmer Database", icon: "users", group: "Farmers",
       desc: "Search, view and edit farmer records", tone: "green" },
+    { id: "account-deletion", label: "Account Deletion", icon: "user-x", group: "Farmers",
+      desc: "Farmers' requests to delete their account", tone: "rose" },
     { id: "controller-database", label: "MCU / Controller", icon: "cpu", group: "Devices",
       desc: "Controller inventory, uploads and assignment", tone: "sky" },
     { id: "ota", label: "Firmware OTA", icon: "rocket", group: "Devices",
@@ -562,6 +564,13 @@
       }
       var after = menu.querySelector('a[href="/admin/controller-database.html"]');
       menu.insertBefore(p, after ? after.nextSibling : null);
+    }
+    if (!menu.querySelector('a[href="/admin/account-deletion.html"]')) {
+      var del = document.createElement("a");
+      del.href = "/admin/account-deletion.html";
+      del.textContent = "🗑️ Account Deletion";
+      var afterDb = menu.querySelector('a[href="/admin/farmer-database.html"]');
+      menu.insertBefore(del, afterDb ? afterDb.nextSibling : null);
     }
     if (!menu.querySelector('a[href="/admin/user-roles.html"]')) {
       var ur = document.createElement("a");

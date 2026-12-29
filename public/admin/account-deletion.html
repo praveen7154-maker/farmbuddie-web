@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Account Deletion | Farm Buddie</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script src="/js/admin-shell.js"></script>
+
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.8.0/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js">
+  <link rel="modulepreload" href="/js/firebase-init.js">
+  <link rel="icon" href="/assets/logo_icon.png" type="image/png">
+  <link rel="shortcut icon" href="/assets/logo_icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/logo_icon.png">
+
+  <link rel="stylesheet" href="/css/main.css">
+  <link rel="stylesheet" href="/css/admin-sidebar.css">
+  <link rel="stylesheet" href="/css/admin-tables.css">
+  <link rel="stylesheet" href="/css/ota.css">
+  <link rel="stylesheet" href="/css/broadcast.css">
+  <link rel="stylesheet" href="/css/account-deletion.css">
+  <link rel="stylesheet" href="/css/admin-mobile.css">
+  <link rel="stylesheet" href="/css/theme-dark.generated.css">
+  <link rel="stylesheet" href="/css/admin-shell.css">
+</head>
+
+<body class="fb-layout">
+
+<aside class="fb-sidebar">
+  <div class="fb-brand">
+    <img src="/assets/logo.png" alt="Farm Buddie Logo">
+  </div>
+
+  <nav class="fb-menu">
+    <a href="/admin/index.html">📊 Dashboard</a>
+    <a href="/admin/farmer-onboarding.html">🧑‍🌾 Farmer Onboarding</a>
+    <a href="/admin/farmer-database.html">📋 Farmer Database</a>
+    <a class="active" href="/admin/account-deletion.html">🗑️ Account Deletion</a>
+    <a href="/admin/controller-database.html">🧠 MCU / Controller</a>
+    <a href="/admin/analytics.html">📈 Analytics</a>
+    <a href="/admin/distributor-database.html">🏢 Distributor Database</a>
+    <a href="/admin/vps-status.html">🖥️ VPS & TBMQ</a>
+    <a href="/admin/ota.html">🚀 Firmware OTA</a>
+    <a href="/admin/event-log.html">🗃️ Event Log</a>
+    <a href="/admin/broadcast.html">📢 Message Broadcast</a>
+    <a href="/admin/pricing.html">💰 Module Pricing</a>
+    <a href="#" id="logoutBtn" class="logout">🚪 Logout</a>
+  </nav>
+</aside>
+
+<main class="fb-main">
+
+<header class="fb-topbar">
+  <h1>🗑️ Account Deletion</h1>
+  <span class="fb-user">Admin</span>
+</header>
+
+<div id="pageError" class="ota-alert error" hidden></div>
+<div id="pageOk" class="ota-alert ok" hidden></div>
+
+<section class="ota-card">
+  <p class="ad-intro">
+    Farmers ask here from the Irrigo app (<b>Profile → Delete account</b>). The app has told them it will be done within
+    <b id="workingDays">15</b> working days. <b>Approve</b> deletes it for good; <b>Decline</b> sends them your reason, and they can ask again.
+  </p>
+  <ul class="ad-rules">
+    <li><b>Main farmer:</b> the farm is deleted - its record, history, reports, crop health, settings and every phone's access. The controller and nodes go back to <i>available</i>, as with Delete farmer.</li>
+    <li><b>App user:</b> only removed from that farm; the farm stays with its main farmer.</li>
+    <li>Then the phone's login, app logins and push tokens are deleted. Only the last 4 digits stay in the history below.</li>
+  </ul>
+</section>
+
+<section class="ota-card">
+  <h2><span class="ota-step">1</span> Waiting for a decision <span class="ad-count" id="pendingCount"></span></h2>
+  <div class="fb-table-card">
+    <table class="fb-table">
+      <thead><tr><th>Phone</th><th>Farms</th><th>Asked on</th><th>Promised by</th><th>App</th><th>Reason</th><th></th></tr></thead>
+      <tbody id="pendingBody"><tr><td colspan="7">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ota-card">
+  <h2><span class="ota-step">2</span> Declined</h2>
+  <div class="fb-table-card">
+    <table class="fb-table">
+      <thead><tr><th>Phone</th><th>Farms</th><th>Asked on</th><th>Declined</th><th>Reason given</th></tr></thead>
+      <tbody id="declinedBody"><tr><td colspan="5">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="ota-card">
+  <h2><span class="ota-step">3</span> Deleted</h2>
+  <div class="fb-table-card">
+    <table class="fb-table">
+      <thead><tr><th>Phone</th><th>Farms deleted</th><th>Left as app user</th><th>Asked on</th><th>Deleted on</th><th>By</th></tr></thead>
+      <tbody id="logBody"><tr><td colspan="6">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+</main>
+
+<!-- REVIEW -->
+<div class="bc-modal" id="reviewModal" hidden>
+  <div class="bc-modal-box">
+    <button class="bc-modal-close" id="reviewClose" aria-label="Close">✕</button>
+    <div id="reviewContent"></div>
+  </div>
+</div>
+
+<script type="module" src="/js/account-deletion.js"></script>
+<script src="/js/admin-mobile.js" defer></script>
+</body>
+</html>

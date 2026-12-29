@@ -57,7 +57,8 @@ fcmTokenRouter.post("/", async (req, res) => {
     }
 
     await db.collection("fcmTokens").doc(instanceId).set(
-      { farmIds, token, updatedAt: new Date().toISOString() },
+      // phone: so deleting this phone's account (bridge/accountDeletionFirebase.js) finds every install's token.
+      { farmIds, token, phone, updatedAt: new Date().toISOString() },
       { merge: true }
     );
 

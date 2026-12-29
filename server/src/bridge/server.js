@@ -22,6 +22,8 @@ import { validateMotorNames, loadMotorNames, saveMotorNames } from "./motorNames
 import { validPump, validatePresets, loadCyclicPresets, saveCyclicPresets } from "./cyclicPresets.js";
 import { db } from "../firebaseAdmin.js";
 import { createAnnouncementsModule } from "./announcements.js";
+import { createAccountDeletionModule } from "./accountDeletion.js";
+import { firestoreDeletionStore, readPhoneFarms, performDeletion } from "./accountDeletionFirebase.js";
 import { pgAnnouncementStore } from "./announcementStore.js";
 import { loadAudience, phoneFarmIds, sendPush, removeDevices } from "./announcementsFirebase.js";
 import { createReportService } from "./reportService.js";
@@ -182,6 +184,12 @@ export const broadcast = createAnnouncementsModule({
 });
 app.use("/broadcast", broadcast.adminRouter);
 app.use("/announcements", broadcast.farmerRouter);
+
+// Account deletion (Irrigo app > Profile > Delete account; web panel >
+// Account Deletion approves it) - see accountDeletion.js.
+const accountDeletion = createAccountDeletionModule({ store: firestoreDeletionStore, readPhoneFarms, performDeletion });
+app.use("/account-deletion", accountDeletion.farmerRouter);
+app.use("/account-deletions", requireAdmin, accountDeletion.adminRouter);
 
 /**
  * POST /command/device

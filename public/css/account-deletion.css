@@ -1,0 +1,19 @@
+/* Admin > Account Deletion (account-deletion.html). Tables, cards and the
+   modal come from admin-tables.css, ota.css and broadcast.css. */
+.ad-intro { margin: 0 0 8px; line-height: 1.5; }
+.ad-rules { margin: 0; padding-left: 20px; line-height: 1.6; font-size: 14px; color: #475569; }
+.ad-count { display: inline-block; min-width: 22px; padding: 1px 8px; border-radius: 11px; background: #dc2626; color: #fff;
+  font-size: 13px; text-align: center; }
+.ad-count:empty { display: none; }
+.ad-farm { white-space: nowrap; }
+.ad-farm.main { color: #b91c1c; font-weight: 600; }
+.ad-farm small { color: #64748b; font-weight: 400; }
+.ad-due { font-size: 12px; color: #15803d; }
+.ad-due.soon { color: #b45309; font-weight: 600; }
+.ad-due.late { color: #b91c1c; font-weight: 700; }
+.ad-reason { max-width: 260px; white-space: pre-wrap; }
+.ad-plan { padding-left: 18px; line-height: 1.6; }
+.ad-plan li.del { color: #991b1b; }
+.ad-warn { color: #b91c1c; font-weight: 600; }
+#reviewContent hr { border: 0; border-top: 1px solid #e2e8f0; margin: 18px 0; }
+#reviewContent .ota-delete-btn:disabled, #reviewContent .fb-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
