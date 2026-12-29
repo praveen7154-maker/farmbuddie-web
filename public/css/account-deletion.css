@@ -17,3 +17,13 @@
 .ad-warn { color: #b91c1c; font-weight: 600; }
 #reviewContent hr { border: 0; border-top: 1px solid #e2e8f0; margin: 18px 0; }
 #reviewContent .ota-delete-btn:disabled, #reviewContent .fb-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+#reviewContent { line-height: 1.5; }
+#reviewContent h2 { font-size: 20px; margin: 0 36px 10px 0; }
+#reviewContent p { margin: 0 0 12px; }
+#reviewContent .ad-plan { margin: 0 0 12px; }
+#reviewContent .ad-plan li { margin-bottom: 4px; }
+#reviewContent .ota-field { display: block; margin: 12px 0 8px; }
+#reviewContent .ota-field > span { display: block; margin-bottom: 6px; font-weight: 600; }
+#reviewContent input, #reviewContent textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px;
+  border: 1px solid #cbd5e1; border-radius: 10px; }
+#reviewContent input { max-width: 160px; letter-spacing: 4px; font-size: 18px; }
