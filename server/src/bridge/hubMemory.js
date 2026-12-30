@@ -24,7 +24,10 @@ export function closedBy(o) {
     case "server": return "the server ended it";
     case "modem": return code === 1 ? "closed from the other end (server or mobile network)"
       : code === 2 ? "the modem gave up sending" : code === 0 ? "closed by the modem itself" : "the modem reported it closed";
-    case "tls": return code === 0x7180 ? "damaged data received" : code === 0x7f00 ? "out of memory while receiving"
+    // 0x7780: the server's own alarm - what it got from the farm was damaged
+    // (a real nginx sends it for a changed, lost or repeated byte).
+    case "tls": return code === 0x7780 ? "the server got damaged data from the master"
+      : code === 0x7180 ? "damaged data received" : code === 0x7f00 ? "out of memory while receiving"
       : `unreadable data (error 0x${(code ?? 0).toString(16)})`;
     case "send": return `sending failed${SEND_WHY[code] ? ` - ${SEND_WHY[code]}` : ""}`;
     default: return "";

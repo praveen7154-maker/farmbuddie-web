@@ -17,6 +17,7 @@ test("what ended the session, in words", () => {
   assert.equal(closedBy({ by: "server" }), "the server ended it");
   assert.match(closedBy({ by: "modem", code: 1 }), /other end/);
   assert.match(closedBy({ by: "modem", code: 99 }), /modem reported/);
+  assert.equal(closedBy({ by: "tls", code: 0x7780 }), "the server got damaged data from the master");
   assert.equal(closedBy({ by: "tls", code: 0x7180 }), "damaged data received");
   assert.match(closedBy({ by: "tls", code: 0x7f00 }), /out of memory/);
   assert.match(closedBy({ by: "tls", code: 0x7200 }), /0x7200/);
