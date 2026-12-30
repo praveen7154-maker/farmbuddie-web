@@ -17,7 +17,7 @@ import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failur
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 import { reachability } from "../src/bridge/reachable.js";
 import { gsmOffLine } from "../src/bridge/gsmOff.js";
-import { memoryNote, closedBy } from "../src/bridge/hubMemory.js";
+import { memoryNote, closedBy, gsmSendLine } from "../src/bridge/hubMemory.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -224,6 +224,8 @@ async function main() {
           `${r.downNow ? "   <-- away now" : r.pct < 99 ? "   <-- under 99 %" : ""}`);
       }
     }
+    // Sends the modem was busy for (hub 1.0.16).
+    if (gsmSendLine(h.gsm_send)) console.log(`  GSM sending       ${gsmSendLine(h.gsm_send)}`);
     // The hub's own record of its last server link outage (hub 1.0.4).
     if (h.last_outage && typeof h.last_outage === "object") {
       const o = h.last_outage;

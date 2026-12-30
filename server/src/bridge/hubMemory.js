@@ -26,7 +26,23 @@ export function closedBy(o) {
       : code === 2 ? "the modem gave up sending" : code === 0 ? "closed by the modem itself" : "the modem reported it closed";
     case "tls": return code === 0x7180 ? "damaged data received" : code === 0x7f00 ? "out of memory while receiving"
       : `unreadable data (error 0x${(code ?? 0).toString(16)})`;
-    case "send": return "sending failed";
+    case "send": return `sending failed${SEND_WHY[code] ? ` - ${SEND_WHY[code]}` : ""}`;
     default: return "";
   }
+}
+
+// Why a send failed for good (firmware 1.0.16): the modem's own number, or
+// from 100 the driver's (SendError in Motor's TinyGsmClientA7672x.h).
+const SEND_WHY = {
+  2: "the modem's mobile data was closed", 4: "the modem kept refusing it (code 4)", 8: "the modem stayed busy",
+  100: "the modem kept refusing it", 101: "the modem did not answer", 102: "the modem did not confirm it",
+  103: "the modem refused the data", 104: "the modem lost the data", 105: "the modem was too slow",
+};
+
+// health.gsm_send (firmware 1.0.16): sends the modem refused or was slow to
+// take, that went out all the same. Before 1.0.16 each ended the connection.
+export function gsmSendLine(g) {
+  if (!g || typeof g !== "object" || !(g.held > 0)) return "";
+  const why = g.err ? ` (last refusal: ${g.err === 100 ? "no number" : `code ${g.err}`})` : "";
+  return `${g.held} send(s) had to wait for the modem since boot and went out, longest ${((Number(g.ms) || 0) / 1000).toFixed(1)} s${why}`;
 }
