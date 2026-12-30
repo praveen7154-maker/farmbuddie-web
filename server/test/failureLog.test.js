@@ -241,6 +241,24 @@ test("motor node: its record of a cut-off from the hub, once per new record (Dec
   assert.deepEqual(d.onMessage("0003", "motor2_status", { device_uptime_sec: 9300 }, 300000), []);
 });
 
+test("low memory: a V1 board's own limit, 8 KB (hub 1.0.15 reports its real memory)", () => {
+  const d = createFailureDetector();
+  const h = (up, block, board) => ({ device_uptime_sec: up, max_alloc_heap: block, board });
+  d.onMessage("0002", "health_health", h(5000, 20000, "v1"), 0);
+  assert.deepEqual(d.onMessage("0002", "health_health", h(5300, 12000, "v1"), 300000), []);
+  assert.deepEqual(kinds(d.onMessage("0002", "health_health", h(5600, 7000, "v1"), 600000)), ["hub:hub_low_memory"]);
+  d.onMessage("0001", "health_health", h(5000, 90000, "v2-s3"), 0);
+  assert.deepEqual(kinds(d.onMessage("0001", "health_health", h(5300, 20000, "v2-s3"), 300000)), ["hub:hub_low_memory"]);
+});
+
+test("hub: what ended the session, in the outage record (hub 1.0.15)", () => {
+  const d = createFailureDetector();
+  d.onMessage("0002", "health_health", { device_uptime_sec: 9000 }, 0);
+  const lo = { at: 1798600000, s: 5, how: "closed", fix: "reconnect", tries: 1, via: "gsm", by: "modem", code: 1 };
+  const r = d.onMessage("0002", "health_health", { device_uptime_sec: 9300, last_outage: lo }, 300000);
+  assert.deepEqual(r[0].detail, { s: 5, how: "closed", fix: "reconnect", tries: 1, at: 1798600000, via: "gsm", by: "modem", code: 1 });
+});
+
 test("hub: its record of a server link outage, once per record (hub 1.0.4)", () => {
   const d = createFailureDetector();
   const lo = { at: 1796790000, s: 212, how: "ping", fix: "modem_reset", tries: 2, fails: 1, fail: "handshake", resets: 1, csq: 17, via: "gsm" };

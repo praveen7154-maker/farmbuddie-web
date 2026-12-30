@@ -17,6 +17,7 @@ import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failur
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 import { reachability } from "../src/bridge/reachable.js";
 import { gsmOffLine } from "../src/bridge/gsmOff.js";
+import { memoryNote, closedBy } from "../src/bridge/hubMemory.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -227,7 +228,7 @@ async function main() {
     if (h.last_outage && typeof h.last_outage === "object") {
       const o = h.last_outage;
       const at = o.at ? ist(new Date(o.at * 1000)) : "?";
-      console.log(`  last outage       ${at}, ${dur(o.s)} - lost: ${o.how || "?"}, back by ${o.fix || "?"}` +
+      console.log(`  last outage       ${at}, ${dur(o.s)} - lost: ${o.how || "?"}${closedBy(o) ? ` - ${closedBy(o)}` : ""}, back by ${o.fix || "?"}` +
         ` (${o.tries ?? 0} tries${o.fails ? `, ${o.fails} failed` : ""}${o.fail ? `, last at ${o.fail}` : ""}` +
         `${o.resets ? `, ${o.resets} modem reset(s)` : ""}${o.net_down ? ", GSM network seen down" : ""}${o.csq != null ? `, CSQ ${o.csq}` : ""})`);
     }
@@ -242,7 +243,7 @@ async function main() {
       console.log(`  power             ${parts.join(", ")}${low5 ? "   <-- the 5V rail is low: check the power supply" : ""}`);
     }
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
-      `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}`);
+      `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}${memoryNote(h)}`);
     // Master unit firmware 1.0.6, V1 board: voltage samples its glitch filter
     // left out since boot (vi_rms.h) - same as the motor units' "vgl".
     if (h.vgl) console.log(`  voltage sensor    ${h.vgl} glitch sample(s) left out since its boot   <-- noisy sensor wiring: check the voltage sensor's connector and its routing away from the contactor`);

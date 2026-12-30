@@ -27,7 +27,7 @@
 //                     cycles meanwhile, and what brought it back (retry,
 //                     modem_reset, restart, power_on). Kept in the hub's flash:
 //                     also there after its power was off.
-//   hub_low_memory    largest free heap block under 30 KB (once per boot)
+//   hub_low_memory    largest free heap block under 30 KB, V1 board 8 KB (once per boot)
 //   hub_stack_low     a task with under 1 KB of stack left (once per task per boot)
 //   hub_crash         the hub's last crash (core dump summary, as node_crash)
 //   mesh_link_drops   painlessMesh links dropped since the last health report

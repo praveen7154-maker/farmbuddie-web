@@ -13,6 +13,10 @@ const FRESH_BOOT_SEC = 15 * 60;
 const LOOP_STALL_MS = 30 * 1000;
 const MESH_SLOW_UPDATE_MS = 10 * 1000;   // one mesh.update() this long: the mesh task got stuck
 const LOW_BLOCK_BYTES = 30 * 1024;
+// The V1 board reports the memory it can really use since firmware 1.0.15
+// (before: a constant 42996 B), and its two large pieces are in use while it
+// is connected - what it still needs in one piece is a 6 KB task stack.
+const LOW_BLOCK_BYTES_V1 = 8 * 1024;
 // A hub task with less than this much stack left (health stack_free).
 const STACK_LOW_BYTES = 1024;
 const NODE_CLOCK_MISSING_MS = 10 * 60 * 1000;   // a node with no time this long has a clock chip problem
@@ -89,6 +93,10 @@ export function createFailureDetector() {
       if (typeof lo.fail === "string" && lo.fail) detail.fail = lo.fail;
       if (lo.net_down) detail.net_down = 1;
       if (lo.via) detail.via = lo.via;
+      if (typeof lo.by === "string" && lo.by) {   // what ended the session (hub 1.0.15)
+        detail.by = lo.by;
+        if (num(lo.code) !== null) detail.code = num(lo.code);
+      }
       out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
     }
     // GSM was off for minutes or more, and why (hub 1.0.14, gsm_off.h) - kept
@@ -124,7 +132,7 @@ export function createFailureDetector() {
     }
     const block = num(p.max_alloc_heap);
     let lowMemNoted = sameBoot ? prev.lowMemNoted : false;
-    if (block !== null && block < LOW_BLOCK_BYTES && !lowMemNoted) {
+    if (block !== null && block < (p.board === "v1" ? LOW_BLOCK_BYTES_V1 : LOW_BLOCK_BYTES) && !lowMemNoted) {
       out.push({ farmId, unit: "hub", kind: "hub_low_memory", detail: { max_alloc_heap: block, free_heap: num(p.free_heap) } });
       lowMemNoted = true;
     }
