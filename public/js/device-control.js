@@ -526,7 +526,10 @@ export function initDeviceControl(firebaseAuth) {
     if (document.visibilityState === "visible") pageUsed();   // somebody came back to it
     keepalive();
   });
-  for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "scroll"]) {
+  // Not "scroll": the browser reports one too when the page moves by itself
+  // (the pause note appearing was enough - left scrolled to the end, the page
+  // woke itself and never paused). Somebody's scroll starts with one of these.
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel"]) {
     document.addEventListener(type, pageUsed, { passive: true, capture: true });
   }
 

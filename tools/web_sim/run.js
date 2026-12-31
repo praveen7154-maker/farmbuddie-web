@@ -797,6 +797,29 @@ await run("10c. Device view - live updates pause after 10 minutes with nobody at
     await p.keyboard.press("Shift");
     await until(async () => asked() > n4, 8000, "a question after a key");
     check("a key wakes it too", !(await pausedShown()));
+    // Left scrolled down: the note takes room at the top, and a card above can
+    // grow or shrink with a report. The browser then moves the page by itself.
+    for (const [where, to] of [["the middle", 0.5], ["the end", 1]]) {
+      await p.mouse.move(400 + to * 50, 350);
+      await p.evaluate((f) => {
+        const el = document.scrollingElement;
+        el.scrollTop = (el.scrollHeight - el.clientHeight) * f;
+        window.__scrolls = 0;
+        if (!window.__counted) { window.__counted = true; document.addEventListener("scroll", () => { window.__scrolls++; }, { capture: true }); }
+      }, to);
+      await p.waitForTimeout(200);
+      await pass(11);
+      const n5 = asked(), shown = await pausedShown();
+      for (let i = 0; i < 4; i++) {   // the page's content changes its height, twice each way
+        await p.evaluate((h) => { document.querySelector(".card-industrial").style.minHeight = h; }, i % 2 ? "" : "900px");
+        await pass(2);
+      }
+      const y = await p.evaluate(() => [Math.round(document.scrollingElement.scrollTop), window.__scrolls]);
+      check(`left scrolled to ${where}: paused, and a page moving by itself does not wake it`, shown && await pausedShown() && asked() === n5, `paused ${shown}, ${asked() - n5} sent, at ${y[0]} px, ${y[1]} scroll event(s)`);
+      await p.mouse.wheel(0, to === 1 ? -60 : 60);
+      await until(async () => asked() > n5, 8000, "a question after the wheel");
+      check(`left scrolled to ${where}: scrolling with the wheel wakes it`, !(await pausedShown()));
+    }
   } finally { await p.close(); }
 });
 
