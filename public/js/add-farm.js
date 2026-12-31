@@ -1,9 +1,12 @@
 import { auth, db } from "/js/firebase-init.js";
 import { renderValveConfigSection, readValveConfig } from "/js/valve-config.js";
+import { mountAcresField, readAcres, ACRES_ASK } from "/js/farm-acres.js";
 import { createNodeMapping } from "/js/node-mapping.js";
 
 // Valve Configuration + Additional Features fields (IRRIGO and IRRIGO_PLUS alike)
 renderValveConfigSection();
+// Automation Area (acres), after Farm Location - /js/farm-acres.js
+mountAcresField();
 // Node Mapping (motor / valve / ... nodes, by serial) in the MCU card
 const nodeMapping = createNodeMapping("nodeMapping", db);
 import { onAuthStateChanged, signOut }
@@ -664,6 +667,13 @@ window.saveFarmer = async function () {
         return;
       }
 
+      const automationAcres = readAcres();
+      if (automationAcres === null) {
+        alert(ACRES_ASK);
+        resetButton(btn);
+        return;
+      }
+
   /* ================= UPDATED SIM VALIDATION ================= */
     /*const simNumberRaw = document.getElementById("simNumber").value.trim();
     const cleanedSimNumber = simNumberRaw.replace(/\D/g, "").slice(0, 13);
@@ -918,7 +928,8 @@ const valveConfig = readValveConfig().config;
       farmDetails: {
         location: farmLocation.value.trim(),
         latitude: farmLatitude.value.trim(),
-        longitude: farmLongitude.value.trim()
+        longitude: farmLongitude.value.trim(),
+        automationAcres
       },
 
       network: { type: networkType },

@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="/css/admin-sidebar.css">
   <link rel="stylesheet" href="/css/dashboard-panel.css">
   <link rel="stylesheet" href="/css/dashboard-stock.css">
+  <link rel="stylesheet" href="/css/dashboard-automation.css">
   <link rel="stylesheet" href="/css/admin-tables.css">
   <link rel="stylesheet" href="/css/admin-mobile.css">
   <link rel="stylesheet" href="/css/theme-dark.generated.css">
@@ -70,19 +71,66 @@
   <span class="fb-user">Admin</span>
 </header>
 
+<!-- ================= AUTOMATION DONE: acres, farmers, motors, valves - whole and per year =================
+     Counted from the farmer records by /js/farm-acres.js automationTotals(). -->
+<section class="fb-auto" aria-labelledby="autoTitle">
+  <div class="fb-stock-head">
+    <h3 id="autoTitle"><span class="fb-stock-title-ic" data-icon="leaf" aria-hidden="true"></span>Automation done by Farm Buddie <small>till today</small></h3>
+    <a href="/admin/farmer-database.html">All farms →</a>
+  </div>
+  <div class="fb-auto-top">
+    <div class="fb-auto-hero">
+      <p>Land under automation</p>
+      <h2><span id="autoAcres">–</span> <small>acres</small></h2>
+      <p class="fb-auto-sub" id="autoThisYear"></p>
+      <a class="fb-auto-missing" id="autoMissing" href="/admin/farmer-database.html?filter=no-acres" hidden></a>
+    </div>
+    <div class="fb-auto-tile" data-tone="sky">
+      <div class="fb-auto-art" aria-hidden="true"><span class="fb-stat-ic" data-icon="users"></span></div>
+      <p>Farmers</p>
+      <h2 id="autoFarmers">–</h2><small id="autoFarms"></small>
+    </div>
+    <div class="fb-auto-tile" data-tone="amber">
+      <div class="fb-auto-art" aria-hidden="true"><span class="fb-pic"><img src="/assets/products/motor.webp" alt="" width="120" height="120"></span></div>
+      <p>Motors</p>
+      <h2 id="autoMotors">–</h2><small>automated</small>
+    </div>
+    <div class="fb-auto-tile" data-tone="violet">
+      <div class="fb-auto-art" aria-hidden="true"><span class="fb-pic"><img src="/assets/products/solenoid-valve.webp" alt="" width="120" height="120"></span><span class="fb-pic"><img src="/assets/products/butterfly-valve.webp" alt="" width="120" height="120"></span></div>
+      <p>Valves</p>
+      <h2 id="autoValves">–</h2><small id="autoValveKinds">all types</small>
+    </div>
+  </div>
+  <div class="fb-auto-low">
+    <div class="fb-auto-card">
+      <h4>Year by year</h4>
+      <table class="fb-auto-years">
+        <thead><tr><th scope="col">Year</th><th scope="col">Acres</th><th scope="col">Farmers</th><th scope="col">Farms</th><th scope="col">Motors</th><th scope="col">Valves</th></tr></thead>
+        <tbody id="autoYears"></tbody>
+        <tfoot id="autoYearsTotal"></tfoot>
+      </table>
+      <p class="fb-auto-note">Year = the warranty start date, or the day the farm was added if that was earlier.</p>
+    </div>
+    <div class="fb-auto-card">
+      <h4>Valves by type</h4>
+      <ul class="fb-auto-valves" id="autoValveTypes"></ul>
+    </div>
+  </div>
+</section>
+
 <section class="fb-stats">
   <div class="fb-stat-card" data-filter="all">
-    <div class="fb-stat-head" data-tone="green"><span class="fb-stat-ic" data-icon="users" aria-hidden="true"></span><p>Total Farmers</p></div>
+    <div class="fb-stat-head" data-tone="green"><span class="fb-stat-ic" data-icon="users" aria-hidden="true"></span><p>Total Farms</p></div>
     <h2 id="totalFarmers">0</h2>
   </div>
 
   <div class="fb-stat-card" data-filter="active">
-    <div class="fb-stat-head" data-tone="teal"><span class="fb-stat-ic" data-icon="user-check" aria-hidden="true"></span><p>Active Farmers</p></div>
+    <div class="fb-stat-head" data-tone="teal"><span class="fb-stat-ic" data-icon="user-check" aria-hidden="true"></span><p>Active Farms</p></div>
     <h2 id="activeCount">0</h2>
   </div>
 
   <div class="fb-stat-card" data-filter="inactive">
-    <div class="fb-stat-head" data-tone="rose"><span class="fb-stat-ic" data-icon="user-x" aria-hidden="true"></span><p>Inactive Farmers</p></div>
+    <div class="fb-stat-head" data-tone="rose"><span class="fb-stat-ic" data-icon="user-x" aria-hidden="true"></span><p>Inactive Farms</p></div>
     <h2 id="inactiveCount">0</h2>
   </div>
 

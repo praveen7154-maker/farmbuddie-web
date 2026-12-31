@@ -1,0 +1,104 @@
+/* Dashboard: "Automation done" - acres, farmers, motors, valves; year by
+   year; valves by type. The shell's colour tokens, so light / dark just
+   work (the green card carries its own ink in both). */
+
+.fb-auto { --auto-bar: var(--fbx-accent, #1f9d5c); margin-bottom: 30px; container-type: inline-size; }
+html[data-theme="dark"] .fb-auto { --auto-bar: #2fa56c; }   /* a filled bar needs a deeper step than text does */
+.fb-auto .fb-stock-head a { white-space: nowrap; }
+.fb-auto-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.fb-auto-low { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+
+/* the one big number */
+.fb-auto-hero {
+  grid-column: 1 / -1; position: relative; overflow: hidden; padding: 22px 24px; border-radius: 20px; color: #fff;
+  background: linear-gradient(125deg, #0d4a2c 0%, #14693f 60%, #167a49 100%);
+  box-shadow: 0 16px 34px -16px rgba(13, 74, 44, 0.65);
+}
+.fb-auto-hero p { margin: 0; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.86); }
+.fb-auto-hero h2 { margin: 6px 0 8px; font-size: 54px; font-weight: 760; line-height: 1; letter-spacing: -0.02em; color: #fff; }
+.fb-auto-hero h2 small { font-size: 19px; font-weight: 600; letter-spacing: 0; color: rgba(255, 255, 255, 0.86); }
+.fb-auto-hero .fb-auto-sub { min-height: 1.3em; font-weight: 500; }
+.fb-auto-missing {
+  display: inline-block; margin-top: 12px; padding: 7px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+  color: #fff; background: rgba(0, 0, 0, 0.24); text-decoration: none; transition: background 0.2s;
+}
+.fb-auto-missing[hidden] { display: none; }
+.fb-auto-missing:hover, .fb-auto-missing:focus-visible { background: rgba(0, 0, 0, 0.42); }
+
+.fb-auto-tile, .fb-auto-card {
+  padding: 18px 20px; border-radius: 16px; background: var(--fbx-surface, #fff);
+  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.12), inset 0 0 0 1px var(--fbx-line, #e2ebe6);
+}
+.fb-auto-tile { min-width: 0; }
+.fb-auto-art { display: flex; gap: 8px; margin-bottom: 10px; }
+.fb-auto-art .fb-pic, .fb-auto-art .fb-stat-ic { width: 60px; height: 60px; border-radius: 15px; }
+.fb-auto-art .fb-stat-ic svg { width: 30px; height: 30px; }
+.fb-auto-tile p { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--fbx-muted, #5b6b63); }
+.fb-auto-tile h2 { margin: 0; font-size: 34px; font-weight: 750; line-height: 1.1; color: var(--fbx-text, #1d2a24); }
+.fb-auto-tile > small { font-size: 12.5px; color: var(--fbx-muted, #5b6b63); }
+.fb-auto-card { min-width: 0; overflow-x: auto; }
+.fb-auto-card h4 { margin: 0 0 12px; font-size: 14.5px; font-weight: 700; color: var(--fbx-text, #1d2a24); }
+.fb-auto-note { margin: 12px 0 0; font-size: 12px; color: var(--fbx-muted, #5b6b63); }
+
+/* one hue: longer = more */
+.fb-auto-bar { display: block; height: 10px; }
+.fb-auto-bar b { display: block; width: calc(var(--part, 0) * 100%); height: 100%; border-radius: 0 4px 4px 0; background: var(--auto-bar); transition: width 0.8s ease; }
+
+/* year by year (admin-tables.css styles every table - set back here) */
+.fb-auto-years { width: 100%; min-width: 0; border-collapse: collapse; font-size: 14px; color: var(--fbx-text, #1d2a24); font-variant-numeric: tabular-nums; background: none; box-shadow: none; }
+.fb-main .fb-auto-years { display: table; }   /* admin-mobile.css turns tables into scrolling blocks; here the card scrolls if it ever must */
+.fb-auto-years th, .fb-auto-years td { padding: 10px 8px; text-align: right; white-space: nowrap; border: 0; border-bottom: 1px solid var(--fbx-line, #e2ebe6); background: none; color: inherit; }
+.fb-auto-years th:first-child { padding-left: 0; text-align: left; font-weight: 700; }
+.fb-auto-years td:last-child, .fb-auto-years th:last-child { padding-right: 0; }
+.fb-auto-years thead th { padding-top: 0; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--fbx-muted, #5b6b63); }
+.fb-auto-years thead th:nth-child(2) { text-align: left; }
+.fb-auto-years tfoot th, .fb-auto-years tfoot td { border-bottom: 0; font-weight: 700; }
+.fb-auto-years .none { text-align: left; color: var(--fbx-muted, #5b6b63); }
+.fb-auto-years .acres { width: 46%; text-align: left; }
+.fb-auto-years tbody .acres .fb-auto-bar { display: inline-block; vertical-align: middle; width: calc((100% - 78px) * var(--part, 0)); margin-right: 8px; }
+.fb-auto-years tbody .acres .fb-auto-bar b { width: 100%; }
+.fb-auto-years .acres span { font-weight: 700; }
+
+/* valves by type */
+.fb-auto-valves { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.fb-auto-valves li { display: grid; grid-template-columns: 50px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; font-size: 14px; color: var(--fbx-text, #1d2a24); }
+.fb-auto-valves .fb-pic { grid-row: 1 / 3; width: 50px; height: 50px; }
+.fb-auto-valves .name { min-width: 0; font-weight: 600; }
+.fb-auto-valves .name small { font-size: 12.5px; font-weight: 500; color: var(--fbx-muted, #5b6b63); }
+.fb-auto-valves strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fb-auto-valves .fb-auto-bar { grid-column: 2 / 4; grid-row: 2; margin-top: 6px; }
+
+@container (min-width: 860px) {
+  .fb-auto-top { grid-template-columns: minmax(0, 1.7fr) repeat(3, minmax(0, 1fr)); }
+  .fb-auto-hero { grid-column: auto; padding: 24px 28px; }
+  .fb-auto-low { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+}
+@container (max-width: 560px) {
+  .fb-auto-top { gap: 10px; }
+  .fb-auto-hero { padding: 20px; }
+  .fb-auto-hero h2 { font-size: 48px; }
+  .fb-auto-tile { padding: 13px; }
+  .fb-auto-art { gap: 5px; margin-bottom: 8px; }
+  .fb-auto-art .fb-pic, .fb-auto-art .fb-stat-ic { width: 40px; height: 40px; border-radius: 11px; }
+  .fb-auto-art .fb-stat-ic svg { width: 21px; height: 21px; }
+  .fb-auto-tile h2 { font-size: 26px; }
+  .fb-auto-card { padding: 16px 14px; }
+  .fb-auto-years { font-size: 13px; }
+  .fb-auto-years th, .fb-auto-years td { padding: 9px 4px; }
+  .fb-auto-years .acres { width: 26%; }
+  /* no room beside it: the number goes under its bar */
+  .fb-auto-years tbody .acres span { display: block; }
+  .fb-auto-years tbody .acres .fb-auto-bar { display: block; width: calc(100% * var(--part, 0)); height: 5px; margin: 0 0 4px; }
+  .fb-auto .fb-stock-head small { display: none; }
+}
+@container (max-width: 350px) {   /* the smallest phones, with five-figure numbers */
+  .fb-auto-top { gap: 8px; }
+  .fb-auto-tile { padding: 11px 9px; }
+  .fb-auto-tile h2 { font-size: 22px; }
+  .fb-auto-art .fb-pic, .fb-auto-art .fb-stat-ic { width: 37px; height: 37px; }
+  .fb-auto-card { padding: 14px 11px; }
+  .fb-auto-years { font-size: 12px; }
+  .fb-auto-years thead th { font-size: 11px; }
+  .fb-auto-years th, .fb-auto-years td { padding: 9px 3px; }
+}
+@media (prefers-reduced-motion: reduce) { .fb-auto-bar b { transition: none; } }

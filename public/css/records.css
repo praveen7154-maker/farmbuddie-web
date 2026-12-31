@@ -129,6 +129,7 @@ html[data-theme="dark"] .rx-pill-x { color: var(--fbx-accent); }
 .rx-id { min-width: 0; }
 .rx-id b { display: block; font: 700 16px/1.15 ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 0.03em; color: var(--t); overflow-wrap: anywhere; }
 .rx-id span { display: inline-block; margin-top: 6px; }
+.rx-id .rx-tag { display: inline-flex; margin-right: 5px; }
 .rx-main { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 4px 16px; min-width: 0; }
 .rx-main > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .rx-main small { display: block; font: 600 10.5px var(--fbx-font); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fbx-faint); margin-bottom: 2px; }

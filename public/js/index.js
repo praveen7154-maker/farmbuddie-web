@@ -12,11 +12,13 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.8.0/firebase-auth.js";
 
 import { icon, renderPager } from "/js/records-ui.js";
+import { automationTotals, fmtAcres, acresOf, acresText } from "/js/farm-acres.js";
 import {
   startDataStore,
   warmDataStore,
   getFarmers,
   getDistributors,
+  isLive,
   subscribe
 } from "/js/data-store.js";
 
@@ -92,6 +94,8 @@ function renderDashboard() {
   document.getElementById("inactiveCount").textContent = inactive;
   document.getElementById("simExpiryCount").textContent = simExpiry;
 
+  renderAutomation();
+
   /* ========= DISTRIBUTORS ========= */
   let totalDist = 0, activeDist = 0, inactiveDist = 0;
 
@@ -110,6 +114,54 @@ function renderDashboard() {
   attachCardClicks();
 }
 
+/* ================= AUTOMATION DONE ================= */
+// Acres, farmers, motors and valves over every farm (farm-acres.js): as a
+// whole, per year, and the valves per type.
+const picture = (src) => `<span class="fb-pic" aria-hidden="true"><img src="${src}" alt="" width="120" height="120"></span>`;   // a product's photo-like picture
+const nf = (n) => Number(n).toLocaleString("en-IN");
+function renderAutomation() {
+  if (!allFarmers.length && !isLive("farmers")) return;   // still loading - the dashes stay
+  const t = automationTotals(allFarmers);
+  const set = (id, text) => { document.getElementById(id).textContent = text; };
+  const s = (n, one) => `${nf(n)} ${one}${n === 1 ? "" : "s"}`;
+  const share = (n, all) => `${all ? Math.round((n / all) * 100) : 0}%`;
+
+  set("autoAcres", fmtAcres(t.acres));
+  set("autoFarmers", nf(t.farmers));
+  set("autoFarms", `on ${s(t.farms, "farm")}`);
+  set("autoMotors", nf(t.motors));
+  set("autoValves", nf(t.valves));
+  const butterfly = t.valveTypes.filter((v) => /butterfly/i.test(v.key)).reduce((sum, v) => sum + v.count, 0);
+  set("autoValveKinds", `${nf(t.valves - butterfly)} solenoid · ${nf(butterfly)} butterfly`);
+
+  const now = new Date(Date.now() + 330 * 60000).getUTCFullYear();   // IST
+  const thisYear = t.years.find((y) => y.year === now);
+  set("autoThisYear", thisYear?.acres ? `${fmtAcres(thisYear.acres)} acres on ${s(thisYear.farms, "farm")} in ${now}` : "");
+  const missing = document.getElementById("autoMissing");
+  missing.hidden = !t.noAcres;
+  missing.textContent = `${s(t.noAcres, "farm")} without acres - enter them →`;
+
+  const most = Math.max(...t.years.map((y) => y.acres), 0);
+  const cells = (r) => [r.farmers, r.farms, r.motors, r.valves].map((n) => `<td>${nf(n)}</td>`).join("");
+  document.getElementById("autoYears").innerHTML = t.years.map((y) => `<tr>
+      <th scope="row">${y.year ?? "No date"}</th>
+      <td class="acres" title="${share(y.acres, t.acres)} of all acres"><i class="fb-auto-bar" style="--part:${most ? y.acres / most : 0}"><b></b></i><span>${fmtAcres(y.acres)}</span></td>${cells(y)}
+    </tr>`).join("") || `<tr><td colspan="6" class="none">No farms yet</td></tr>`;
+  document.getElementById("autoYearsTotal").innerHTML = t.farms
+    ? `<tr><th scope="row">Total</th><td class="acres"><span>${fmtAcres(t.acres)}</span></td>${cells(t)}</tr>` : "";
+
+  const top = Math.max(...t.valveTypes.map((v) => v.count), 0);
+  document.getElementById("autoValveTypes").innerHTML = t.valveTypes.map((v) => {
+    const [kind, supply] = v.label.split(" - ");
+    return `<li title="${share(v.count, t.valves)} of all valves">
+      ${picture(`/assets/products/${/butterfly/i.test(kind) ? "butterfly" : "solenoid"}-valve.webp`)}
+      <span class="name">${esc(kind.replace(/ Valve$/, ""))} <small>${esc(supply)}</small></span>
+      <i class="fb-auto-bar" style="--part:${top ? v.count / top : 0}"><b></b></i>
+      <strong>${nf(v.count)}</strong>
+    </li>`;
+  }).join("");
+}
+
 /* ================= STOCK ================= */
 // Hub controllers and each node type: how many are free to give a farm
 // ("available") of all made. Count queries - a few reads, not one per
@@ -118,7 +170,7 @@ function renderDashboard() {
 const NODE_TONES = { MOTOR: "amber", SOLENOID_VALVE: "sky", BUTTERFLY_VALVE: "violet", FILTER_BACKWASH: "teal", FERTIGATION: "lime", WATER_LEVEL: "green" };
 const STOCK_ROWS = [
   { name: "Hub controllers", icon: "cpu", tone: "green", col: "controllers", field: null, value: null },
-  ...NODE_TYPES.map((t) => ({ name: t.name.replace(/ node$/, " nodes"), icon: t.icon, tone: NODE_TONES[t.type] || "teal", col: "nodes", field: "type", value: t.type }))
+  ...NODE_TYPES.map((t) => ({ name: t.name.replace(/ node$/, " nodes"), icon: t.icon, pic: t.pic, tone: NODE_TONES[t.type] || "teal", col: "nodes", field: "type", value: t.type }))
 ];
 const shellIcon = (name) => window.FBShell?.icon(name) || "";
 
@@ -144,7 +196,7 @@ async function renderStock() {
       const pct = r.total ? Math.round((r.available / r.total) * 100) : 0;
       const out = r.total && !r.available ? " out" : "";     // made, but none left to give
       return `<div class="fb-stock-card${r.col === "controllers" ? " main" : ""}${out}" data-tone="${r.tone}" title="${r.available} available of ${r.total} made · ${r.total - r.available} on farms">
-        <div class="fb-stat-head"><span class="fb-stat-ic" aria-hidden="true">${shellIcon(r.icon)}</span><p>${r.name}</p></div>
+        <div class="fb-stat-head">${r.pic ? picture(r.pic) : `<span class="fb-stat-ic" aria-hidden="true">${shellIcon(r.icon)}</span>`}<p>${r.name}</p></div>
         <h2><span>${r.available}</span> <small>/ ${r.total}</small></h2>
         <i class="fb-stock-bar"><b style="width:${pct}%"></b></i>
       </div>`;
@@ -238,7 +290,7 @@ function applyDistributorFilter(filter) {
 function farmerRow(f, i) {
   const active = f.status !== "inactive";
   return `<article class="rx-row" data-tone="${active ? "green" : "grey"}" style="animation-delay:${Math.min(i, 12) * 18}ms">
-    <div class="rx-id"><b>${esc(f.farmBuddieId || "-")}</b>${f.controller?.variant ? `<span class="rx-tag" data-tone="blue">${esc(f.controller.variant)}</span>` : ""}</div>
+    <div class="rx-id"><b>${esc(f.farmBuddieId || "-")}</b>${f.controller?.variant ? `<span class="rx-tag" data-tone="blue">${esc(f.controller.variant)}</span>` : ""}${acresOf(f) === null ? "" : `<span class="rx-tag" title="Automation area">${esc(acresText(f))}</span>`}</div>
     <div class="rx-main">
       <div class="rx-name">${esc(f.name || "-")}<em>${esc(f.farmDetails?.location || f.address || "")}</em></div>
       <div><small>Mobile</small><span class="rx-mono">${esc(f.primaryMobile || "-")}</span></div>

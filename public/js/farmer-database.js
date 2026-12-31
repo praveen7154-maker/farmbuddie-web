@@ -1,5 +1,6 @@
 import { auth, db } from "/js/firebase-init.js";
 import { valveConfigExportColumns } from "/js/valve-config.js";
+import { ACRES_LABEL, acresOf, acresText, fmtAcres, automationYear } from "/js/farm-acres.js";
 import { saveNodeMapping, nodeMappingExportText } from "/js/node-mapping.js";
 import { isDeviceOnline } from "/js/device-status-render.js";
 import { onAuthStateChanged, signOut }
@@ -56,10 +57,10 @@ document.getElementById("logoutBtn")?.addEventListener("click", () => {
 // Search, filters, sort and page - kept for this browser tab, so back from
 // View / Edit the list is where it was (records-ui.js).
 const STATE_KEY = "fb.farmerDb.v1";
-const DEFAULTS = { q: "", status: "all", farm: "all", lead: "all", dist: "", device: "all", access: "all", sim: false, sort: "id", size: 20, page: 1, open: false };
+const DEFAULTS = { q: "", status: "all", farm: "all", lead: "all", dist: "", device: "all", access: "all", acres: "all", sim: false, sort: "id", size: 20, page: 1, open: false };
 const st = loadState(STATE_KEY, DEFAULTS);
 
-// Links from the dashboard (?filter=active|inactive|sim-expiry) and from the
+// Links from the dashboard (?filter=active|inactive|sim-expiry|no-acres) and from the
 // Distributor Database (?distributor=ID) start from a clean list.
 const params = new URLSearchParams(window.location.search);
 if (params.has("filter") || params.has("distributor")) {
@@ -67,6 +68,7 @@ if (params.has("filter") || params.has("distributor")) {
   const f = params.get("filter");
   if (f === "active" || f === "inactive") st.status = f;
   if (f === "sim-expiry") st.sim = true;
+  if (f === "no-acres") st.acres = "none";
   const d = params.get("distributor");
   if (d) { st.lead = "distributor"; st.dist = d; }
 }
@@ -107,7 +109,8 @@ const GROUPS = [
   { key: "farm", label: "Farm", opts: [["all", "All"], ["1", "Farm 1"], ["2", "Farm 2+"]] },
   { key: "lead", label: "Lead source", opts: [["all", "All"], ["direct", "Farm Buddie"], ["distributor", "Distributor"]] },
   { key: "device", label: "Device", opts: [["all", "All"], ["online", "Online"], ["offline", "Offline"], ["none", "No device"]] },
-  { key: "access", label: "App access", opts: [["all", "All"], ["on", "Allowed"], ["off", "Blocked"]] }
+  { key: "access", label: "App access", opts: [["all", "All"], ["on", "Allowed"], ["off", "Blocked"]] },
+  { key: "acres", label: "Automation acres", opts: [["all", "All"], ["with", "Entered"], ["none", "Not entered"]] }
 ];
 
 function matches(f, q) {
@@ -121,6 +124,7 @@ function matches(f, q) {
   if (st.device !== "all" && deviceOf(f) !== st.device) return false;
   if (st.access === "on" && !accessOn(f)) return false;
   if (st.access === "off" && accessOn(f)) return false;
+  if (st.acres !== "all" && (st.acres === "with") !== (acresOf(f) !== null)) return false;
   if (st.sim && !simExpiring(f)) return false;
   if (!q) return true;
   return [f.farmBuddieId, f.name, f.primaryMobile, f.secondaryMobile, f.controller?.uniqueId, f.controller?.serialNumber,
@@ -184,7 +188,8 @@ function renderStats() {
     tile("Farmers", persons, "blue", { status: "all", device: "all" }, false) +
     tile("Active", active, "green", { status: "active" }, st.status === "active") +
     tile("Inactive", allFarmers.length - active, "red", { status: "inactive" }, st.status === "inactive") +
-    tile("Online", online, "green", { device: "online" }, st.device === "online");
+    tile("Online", online, "green", { device: "online" }, st.device === "online") +
+    tile("Acres automated", fmtAcres(allFarmers.reduce((sum, f) => sum + (acresOf(f) || 0), 0)), "", { acres: "with" }, st.acres === "with");
 }
 
 function row(f, i) {
@@ -198,7 +203,7 @@ function row(f, i) {
   const on = accessOn(f);
   const team = !!window.FBShell?.team;
   return `<article class="rx-row" data-tone="${active ? "green" : "grey"}" style="animation-delay:${Math.min(i, 12) * 18}ms">
-    <div class="rx-id"><b>${esc(f.farmBuddieId || "-")}</b><span class="rx-tag" data-tone="${n === 1 ? "green" : "blue"}">${esc(f.farmNumber || "Farm 1")}</span></div>
+    <div class="rx-id"><b>${esc(f.farmBuddieId || "-")}</b><span class="rx-tag" data-tone="${n === 1 ? "green" : "blue"}">${esc(f.farmNumber || "Farm 1")}</span>${acresOf(f) === null ? "" : `<span class="rx-tag" title="Automation area">${esc(acresText(f))}</span>`}</div>
     <div class="rx-main">
       <div class="rx-name">${esc(f.name || "-")}<em>${esc(f.farmDetails?.location || f.address || "")}</em></div>
       <div><small>Mobile</small><span class="rx-mono">${esc(f.primaryMobile || "-")}</span></div>
@@ -457,6 +462,8 @@ window.downloadAllFarmersExcel = async function () {
         "Farm Location": f.farmDetails?.location || "",
         "Latitude": f.farmDetails?.latitude || "",
         "Longitude": f.farmDetails?.longitude || "",
+        [ACRES_LABEL]: acresOf(f) ?? "",
+        "Automation Year": automationYear(f) ?? "",
 
         /* ===== APP USERS ===== */
 

@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { startHarness, ADMIN } from "./harness.js";
 import { openBrowser, newPage } from "./browser.js";
 
@@ -133,6 +134,23 @@ function luhnImei(body14) {
   return body14 + ((10 - (sum % 10)) % 10);
 }
 const SIMS = Array.from({ length: 6 }, (_, i) => ({ iccid: `899191${String(1000000000000 + i * 7919).padStart(13, "0")}`, msisdn: `5754${String(100000 + i)}`, imsi: `40445${String(1000000000 + i)}` }));
+
+// The words drawn in one of record-pdf.js's PDFs (jsPDF's own fonts: plain text in deflated streams).
+function pdfWords(file) {
+  const raw = fs.readFileSync(file).toString("latin1");
+  let out = "";
+  for (const m of raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let t; try { t = zlib.inflateSync(Buffer.from(m[1], "latin1")).toString("latin1"); } catch { continue; }
+    for (const w of t.matchAll(/\(((?:\\.|[^\\()])*)\) Tj/g)) out += w[1].replace(/\\(.)/g, "$1") + "\n";
+  }
+  return { text: out, pages: (raw.match(/\/Type \/Page\b/g) || []).length };
+}
+async function formPdf(button) {
+  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click(button)]);
+  const file = path.join(OUT, dl.suggestedFilename());
+  fs.copyFileSync(await dl.path(), file);
+  return pdfWords(file);
+}
 
 // Print / Save as PDF on a record page: the print window's text, and the PDF's size.
 async function recordDocs(printSel, pdfSel) {
@@ -364,6 +382,7 @@ await run("5. Farmer onboarding (onboarding team member)", async () => {
     if (f.distributor) { await until(() => page.$(`#distributorSelect option[value="${f.distributor}"]`), 5000, "distributor list"); await page.selectOption("#distributorSelect", f.distributor); }
     await page.fill("#address", f.address || "Door 1, Village Road");
     await page.fill("#farmLocation", f.location || "Erode, Tamil Nadu");
+    await page.fill("#automationAcres", f.acres ?? "2.5");
     await page.selectOption("#mcuVariant", f.variant);
     await page.fill("#mcuSerial", f.serial);
     await page.dispatchEvent("#mcuSerial", "change");
@@ -387,9 +406,19 @@ await run("5. Farmer onboarding (onboarding team member)", async () => {
     else await page.waitForTimeout(1500);
   }
   const f1 = { name: "Kumar Farmer", mobile: "9123400001", aadhaar: "456745674567", distributor: dist.distributorId, variant: "IRRIGO", serial: "IRRIGO26AA10001", motors: 1, services: 1 };
+  // Acres: asked for, and only a real figure is taken.
+  for (const bad of ["", "0", "abc"]) {
+    const from = issues.length, had = h.mem.list("farmers").length;
+    await expecting([/Automation Area in acres/], () => onboard({ ...f1, acres: bad }, { expectOk: false }));
+    check(`acres "${bad}": not saved, the form asks for it`, h.mem.list("farmers").length === had && issues.slice(from).some((i) => /Automation Area in acres/.test(i.text)));
+  }
+  await page.fill("#automationAcres", "");
+  await page.type("#automationAcres", "2,505x");
+  check("acres box keeps a number with 2 decimals", (await page.inputValue("#automationAcres")) === "2.50", await page.inputValue("#automationAcres"));
   await expecting([/Farmer onboarded|saved|Farm Buddie ID/i], () => onboard(f1));
   FARM1 = h.mem.list("farmers").map((r) => ({ id: r.id, ...r.data })).find((x) => x.name === f1.name);
   check("farmer saved with a Farm Buddie ID", !!FARM1?.farmBuddieId, FARM1?.farmBuddieId);
+  check("its acres are saved as a number", FARM1?.farmDetails?.automationAcres === 2.5, JSON.stringify(FARM1?.farmDetails));
   check("its controller is linked", FARM1?.controller?.uniqueId === "0001", JSON.stringify(FARM1?.controller || {}).slice(0, 120));
   check("lead source = the distributor", FARM1?.leadSource?.distributorId === dist.distributorId);
   check("createdBy = the onboarding member", FARM1?.createdBy === "onboarding:priya", FARM1?.createdBy);
@@ -432,6 +461,7 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
     Object.assign(d, { name: `Seed Farmer ${String(i).padStart(2, "0")}`, farmBuddieId: `FBC26A${String(i).padStart(5, "0")}`, aadhaarNumber: String(700000000000 + i),
       primaryMobile: String(9300000000 + i), identityId: "seed-" + i, status: i % 5 === 0 ? "inactive" : "active",
       leadSource: i % 3 ? base.leadSource : { type: "DIRECT", distributorId: null, distributorName: "Farm Buddie Smart Irrigation" } });
+    if (i <= 9) delete d.farmDetails.automationAcres;   // 7 farms from before acres were asked
     h.mem.put(`farmers/seed${i}`, d);
   }
   await go("/admin/farmer-database.html");
@@ -455,6 +485,21 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
   await page.waitForTimeout(400);
   check("search by Farm Buddie ID", (await page.$$("#fdList [data-act=view]")).length === 1);
   await page.fill("#searchInput", "");
+  await page.waitForTimeout(300);
+  {
+    const row = await page.textContent(`#fdList article:has([data-id="${FARM1.id}"])`).catch(() => "");
+    check("the farm's row shows its acres", /2\.5 acres/.test(row), row.replace(/\s+/g, " ").trim().slice(0, 120));
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click("#fdExcel")]);
+    const b64 = fs.readFileSync(await dl.path()).toString("base64");
+    const rows = await page.evaluate((b) => { const wb = window.XLSX.read(b, { type: "base64" }); return window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]); }, b64);
+    const one = rows.find((r) => r["Farm Buddie ID"] === FARM1.farmBuddieId) || {}, old = rows.find((r) => r["Farm Buddie ID"] === "FBC26A00003") || {};
+    check("Excel: acres and year of every farm, blank when not entered", rows.length === 40 && one["Automation Area (acres)"] === 2.5 && one["Automation Year"] === 2026 && !old["Automation Area (acres)"], JSON.stringify({ rows: rows.length, acres: one["Automation Area (acres)"], year: one["Automation Year"] }));
+  }
+  await go("/admin/farmer-database.html?filter=no-acres");
+  await until(async () => (await page.$$("#fdList [data-act=view]")).length > 0, 8000, "the farms without acres");
+  check("link from the dashboard lists the 7 farms without acres", /^7 of 40/.test((await page.textContent("#fdCount")).trim()), (await page.textContent("#fdCount")).trim());
+  await go("/admin/farmer-database.html?filter=all");
+  await until(async () => (await page.$$("#fdList [data-act=view]")).length > 0, 8000, "all farms again");
   await leakCheck("typing in the search and paging", async () => {
     await page.fill("#searchInput", "Seed"); await page.waitForTimeout(60);
     await page.fill("#searchInput", ""); await page.waitForTimeout(60);
@@ -476,14 +521,31 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
   await go(`/admin/farmer-view.html?id=${FARM1.id}`);
   await until(async () => (await page.textContent("#viewBox")).includes(FARM1.farmBuddieId), 8000, "farmer details");
   const view = await page.textContent("#viewBox");
+  check("view shows the acres", /Automation Area \(acres\):\s*2\.5 acres/.test(view));
   check("view shows name, controller and distributor", view.includes("Kumar Farmer") && view.includes("IRRIGO26AA10001") && view.includes("Ravi Agencies"), "");
   {
     const doc = await recordDocs("text=🖨 Print", "text=Save as PDF");
     check("farmer print: letterhead, title, reference and sections", /Farm Buddie/.test(doc.text) && doc.text.includes("FARMER RECORD") && doc.text.includes(FARM1.farmBuddieId)
       && /Erode/.test(doc.text) && /MCU \/ Device Mapping/i.test(doc.text) && doc.text.includes("IRRIGO26AA10001") && /Authorised signatory/.test(doc.text), doc.text.replace(/\s+/g, " ").slice(0, 200));
+    check("farmer print: the acres", /Automation Area \(acres\)[\s\S]{0,20}2\.5 acres/i.test(doc.text));
     check("farmer print: Aadhaar shows only the last 4 digits", !/\b\d{4}\s?\d{4}\s?\d{4}\b/.test(doc.text) || /XXXX XXXX \d{4}/.test(doc.text));
     check("farmer print: no on-screen emoji headings or links", !/👨‍🌾|📂|View Document/.test(doc.text));
     check("farmer PDF: a real A4 PDF, named by the Farm Buddie ID", doc.isPdf && doc.size > 20000 && doc.name.includes(FARM1.farmBuddieId), `${doc.name} ${doc.size} bytes`);
+  }
+  {
+    // The two forms, with every valve type on the farm.
+    const cur = h.mem.raw(`farmers/${FARM1.id}`);
+    h.mem.put(`farmers/${FARM1.id}`, { ...cur, farmDetails: { ...cur.farmDetails, automationAcres: 13.75 }, valveConfig: { ...cur.valveConfig, valve24Count: 31, valve9Count: 32, butterfly230AcCount: 33, butterfly24DcCount: 34 } });
+    await go(`/admin/farmer-view.html?id=${FARM1.id}`);
+    await until(async () => (await page.textContent("#viewBox")).includes("13.75 acres"), 8000, "the changed acres");
+    const record = await formPdf("text=Save as PDF");
+    check("record PDF: the acres", /Automation Area \(acres\)/i.test(record.text) && record.text.includes("13.75 acres"));
+    const onb = await formPdf("text=Onboarding Form");
+    check("onboarding form PDF: acres and all 4 valve types, 4 pages", onb.pages === 4 && /Automation Area \(Acres\)/.test(onb.text) && onb.text.includes("13.75\n")
+      && ["31", "32", "33", "34"].every((n) => onb.text.split("\n").includes(n)) && /Butterfly Valves - 230V AC/.test(onb.text) && /Butterfly Valves - 24V DC/.test(onb.text), `${onb.pages} pages`);
+    const wcc = await formPdf("text=Work Completion");
+    check("work completion PDF: acres and the valve total, 1 page", wcc.pages === 1 && wcc.text.includes("13.75\n") && wcc.text.split("\n").includes("130"), `${wcc.pages} page(s)`);
+    h.mem.put(`farmers/${FARM1.id}`, cur);
   }
   await go(`/admin/farmer-view.html?id=${XSS_FARMER.id}`);
   await page.waitForTimeout(1500);
@@ -496,6 +558,14 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
   await go(`/admin/farmer-edit.html?id=${FARM1.id}`);
   await until(async () => (await page.inputValue("#farmerName")) === "Kumar Farmer", 8000, "the edit form filled in");
   check("edit form loads the farmer", true);
+  check("edit form shows the saved acres", (await page.inputValue("#automationAcres")) === "2.5", await page.inputValue("#automationAcres"));
+  await page.fill("#automationAcres", "");
+  {
+    const from = issues.length;
+    await expecting([/Automation Area in acres/], async () => { await page.click("#updateFarmerBtn"); await page.waitForTimeout(1200); });
+    check("saved acres can't be cleared by an edit", h.mem.raw(`farmers/${FARM1.id}`).farmDetails.automationAcres === 2.5 && issues.slice(from).some((i) => /Automation Area in acres/.test(i.text)));
+  }
+  await page.fill("#automationAcres", "4.25");
   await page.fill("#secondaryMobile", "9888800001");
   const addBtn = await page.$("#nodeMapping .nm-add");
   for (const [type, serial] of [["MOTOR", "FBMN2610001"], ["BUTTERFLY_VALVE", "FBBVN10001"]]) {
@@ -510,6 +580,7 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
     await until(async () => (h.mem.raw(`farmers/${FARM1.id}`)?.nodes || []).length === 2, 10000, "nodes on the farm");
   });
   const f1 = h.mem.raw(`farmers/${FARM1.id}`);
+  check("edit saved the new acres", f1.farmDetails.automationAcres === 4.25, JSON.stringify(f1.farmDetails));
   check("edit saved the secondary mobile", f1.secondaryMobile === "9888800001", f1.secondaryMobile);
   check("2 nodes mapped to the farm", f1.nodes.map((n) => n.serialNumber).join(",") === "FBMN2610001,FBBVN10001", JSON.stringify(f1.nodes));
   const n1 = h.mem.raw("nodes/FBMN2610001"), n2 = h.mem.raw("nodes/FBBVN10001");
@@ -523,6 +594,21 @@ await run("6. Farmer Database, View, Edit (admin)", async () => {
     await until(async () => (h.mem.raw(`farmers/${FARM1.id}`)?.nodes || []).length === 1, 10000, "one node left");
   });
   check("an unmapped node goes back to available", h.mem.raw("nodes/FBMN2610001").status === "available");
+  // A farm from before acres were asked: an urgent edit still saves (after a question), and acres can be added.
+  const old = h.mem.raw(`farmers/${FARM1.id}`);
+  { const d = JSON.parse(JSON.stringify(old)); delete d.farmDetails.automationAcres; h.mem.put(`farmers/${FARM1.id}`, d); }
+  for (const [acres, mobile, want] of [["", "9888800002", undefined], ["2.5", "9888800001", 2.5]]) {
+    await go(`/admin/farmer-edit.html?id=${FARM1.id}`);
+    await until(async () => (await page.inputValue("#farmerName")) === "Kumar Farmer", 8000, "the edit form filled in");
+    await page.fill("#automationAcres", acres);
+    await page.fill("#secondaryMobile", mobile);
+    await expecting([/updated|saved|success|not entered yet/i], async () => {
+      await page.click("#updateFarmerBtn");
+      await until(async () => h.mem.raw(`farmers/${FARM1.id}`)?.secondaryMobile === mobile, 10000, "the edit saved");
+    });
+    const got = h.mem.raw(`farmers/${FARM1.id}`).farmDetails;
+    check(acres ? "acres added to an old farm" : "an old farm without acres can still be edited", got.automationAcres === want && got.location === old.farmDetails.location, JSON.stringify(got));
+  }
 });
 
 await run("7. Distributor Database, View, Edit, app password", async () => {
@@ -578,9 +664,9 @@ await run("9. Dashboard and app access (phone authorization)", async () => {
   await go("/admin/index.html");
   await page.waitForTimeout(1500);
   const t = await page.evaluate(() => document.body.innerText);
-  const total = /Total Farmers\s*(\d+)/.exec(t)?.[1], inactive = /Inactive Farmers\s*(\d+)/.exec(t)?.[1];
+  const total = /Total Farms\s*(\d+)/.exec(t)?.[1], inactive = /Inactive Farms\s*(\d+)/.exec(t)?.[1];
   const want = h.mem.list("farmers").length, wantInactive = h.mem.list("farmers").filter((f) => f.data.status === "inactive").length;
-  check("dashboard farmer count matches the database", Number(total) === want, `${total} shown, ${want} stored`);
+  check("dashboard farm count matches the database", Number(total) === want, `${total} shown, ${want} stored`);
   check("dashboard inactive count matches", Number(inactive) === wantInactive, `${inactive} shown, ${wantInactive} stored`);
   // App access (phone authorization), per farm, from the Farmer Database.
   await go("/admin/farmer-database.html");
@@ -1302,6 +1388,96 @@ await run("16. Module Pricing on a real database - production cost, company disc
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check("Module Pricing doesn't scroll sideways at 390 px", over <= 2, `+${over}px`);
   await page.setViewportSize({ width: 1366, height: 900 });
+});
+
+await run("17. Acres - Add Farm, the dashboard's totals and years", async () => {
+  await login(ADMIN.email, ADMIN.password);
+  await page.waitForURL(/\/admin\/home\.html/, { timeout: 8000 });
+  // A second farm for Kumar, on one more controller from stock.
+  const stock = h.mem.list("controllers").find((c) => c.data.status !== "assigned").data;
+  const spare = { ...stock, uniqueId: "0017", serialNumber: "IRRIGO26AA10017", variant: "IRRIGO", imeiNumber: luhnImei("86000000000017"), status: "available" };
+  h.mem.put("controllers/acres17", spare);
+  await go("/admin/add-farm.html");
+  await page.fill("#farmerSearchInput", FARM1.farmBuddieId);
+  await page.click(".search-item[data-id]");
+  await until(async () => (await page.inputValue("#farmNumber")) === "Farm 2", 5000, "Farm 2 offered");
+  await page.fill("#farmLocation", "Gobi, Tamil Nadu");
+  await page.selectOption("#mcuVariant", spare.variant);
+  await page.fill("#mcuSerial", spare.serialNumber);
+  await page.$eval("#mcuSerial", () => window.validateMcuSerial?.());
+  await until(async () => (await page.inputValue("#simImei")) !== "", 5000, "controller details filled in");
+  await page.fill("#activationDate", "2026-11-01");
+  await fillVisibleRest();
+  const farms = () => h.mem.list("farmers").map((r) => r.data);
+  const had = farms().length, from = issues.length;
+  await expecting([/Automation Area in acres/], async () => { await page.click("#saveFarmerBtn"); await page.waitForTimeout(1000); });
+  check("Add Farm without acres: not saved, the form asks for it", farms().length === had && issues.slice(from).some((i) => /Automation Area in acres/.test(i.text)));
+  await page.fill("#automationAcres", "3.75");
+  await expecting([/Farm|added|saved/i], async () => { await page.click("#saveFarmerBtn"); await until(async () => farms().length === had + 1, 10000, "Farm 2 saved"); });
+  const f2 = farms().find((f) => f.farmNumber === "Farm 2");
+  check("Add Farm saves the acres", f2?.farmDetails?.automationAcres === 3.75, JSON.stringify(f2?.farmDetails));
+
+  // The dashboard against a known fleet: 2024 one farm; 2025 two farms (one farmer, typed in during 2026);
+  // 2026 the rest of that farmer's farms (new controller) and one farm without acres.
+  const kept = h.mem.list("farmers").map((r) => [`farmers/${r.id}`, r.data]);
+  const at = (d) => ({ seconds: Date.parse(d) / 1000, nanoseconds: 0 });
+  const farm = (id, person, acres, start, added, motors, v) => h.mem.put(`farmers/t${id}`, { farmBuddieId: `FBC26A9000${id}`, name: `Total ${id}`, identityId: person, status: id === 1 ? "inactive" : "active",
+    farmDetails: acres === null ? { location: "X" } : { location: "X", automationAcres: acres }, motorConfig: { motorCount: motors }, valveConfig: { valve24Count: v[0], valve9Count: v[1], butterfly230AcCount: v[2], butterfly24DcCount: v[3] },
+    controller: { warranty: { start } }, createdAt: at(added) });
+  for (const [p] of kept) await h.mem.admin.doc(p).delete();
+  farm(1, "p1", 10, "2024-03-01", "2026-05-01", 1, [4, 0, 0, 0]);
+  farm(2, "p2", 2.5, "2025-01-10", "2026-05-01", 2, [0, 3, 0, 0]);
+  farm(3, "p2", 0.75, "2026-06-01", "2025-12-31T18:29:00Z", 1, [0, 0, 2, 0]);   // 31 Dec 23:59 IST; a new warranty in 2026
+  farm(4, "p2", 1.1, "", "2025-12-31T18:31:00Z", "3", [0, 0, 0, 1]);             // 1 Jan 2026 00:01 IST; no warranty date
+  farm(5, "p3", null, "2026-02-01", "2026-02-01", 1, [1, 1, 1, 1]);
+  await go("/admin/index.html");
+  await until(async () => (await page.textContent("#autoFarmers")) === "3", 8000, "the dashboard's totals");
+  const tot = await page.evaluate(() => { const t = (id) => document.getElementById(id).innerText.trim();
+    return { acres: t("autoAcres"), farmers: t("autoFarmers"), farms: t("autoFarms"), motors: t("autoMotors"), valves: t("autoValves"), kinds: t("autoValveKinds"), missing: t("autoMissing"), href: document.getElementById("autoMissing").getAttribute("href"),
+      years: [...document.querySelectorAll("#autoYears tr, #autoYearsTotal tr")].map((r) => [...r.cells].map((c) => c.innerText.trim()).join(" ")),
+      types: [...document.querySelectorAll("#autoValveTypes li")].map((l) => l.innerText.replace(/\s+/g, " ").trim()) }; });
+  check("totals: 14.35 acres, 3 farmers on 5 farms, 8 motors, 14 valves", tot.acres === "14.35" && tot.farmers === "3" && tot.farms === "on 5 farms" && tot.motors === "8" && tot.valves === "14", JSON.stringify(tot).slice(0, 160));
+  check("year by year adds up (year | acres | farmers | farms | motors | valves)", tot.years.join(" / ") === "2026 1.1 1 2 4 5 / 2025 3.25 1 2 3 5 / 2024 10 1 1 1 4 / Total 14.35 3 5 8 14", tot.years.join(" / "));
+  check("valves by type", tot.types.join(" / ") === "Solenoid 24V AC 5 / Solenoid 9V DC 4 / Butterfly 230V AC 3 / Butterfly 24V DC 2" && tot.kinds === "9 solenoid · 5 butterfly", tot.types.join(" / "));
+  check("1 farm without acres, linked to the list", /^1 farm without acres/.test(tot.missing) && tot.href.includes("filter=no-acres"), tot.missing);
+  // Live: acres entered elsewhere show without a reload.
+  farm(5, "p3", 5, "2026-02-01", "2026-02-01", 1, [1, 1, 1, 1]);
+  await until(async () => (await page.textContent("#autoAcres")) === "19.35", 10000, "the new acres on the open dashboard");
+  check("acres entered elsewhere show on the open dashboard; the reminder goes", await page.evaluate(() => document.getElementById("autoMissing").hidden));
+  for (let i = 1; i <= 5; i++) await h.mem.admin.doc(`farmers/t${i}`).delete();
+  await until(async () => (await page.textContent("#autoAcres")) === "0" && /No farms yet/.test(await page.textContent("#autoYears")), 10000, "an empty fleet");
+  check("no farms at all: zeros, no error", true);
+  await until(async () => (await page.$$(".fb-stock-card .fb-pic img")).length === 3, 8000, "the stock cards");
+  const pics = await page.$$eval(".fb-auto .fb-pic img, .fb-stock .fb-pic img", (l) => l.map((i) => `${i.naturalWidth}:${i.src.split("/").pop()}`));
+  check("motor, solenoid and butterfly pictures all load (new section + stock)", pics.length === 10 && pics.every((p) => p.startsWith("240:")), pics.join(" "));
+  // A big fleet's figures still fit a small phone.
+  for (let i = 0; i < 40; i++) h.mem.put(`farmers/b${i}`, { farmBuddieId: `FBC26A8${String(i).padStart(4, "0")}`, name: `Big ${i}`, identityId: `b${i}`, status: "active", farmDetails: { automationAcres: 312.75 }, motorConfig: { motorCount: 60 }, valveConfig: { valve24Count: 400, valve9Count: 35 }, controller: { warranty: { start: `${2023 + (i % 4)}-05-01` } } });
+  for (const width of [340, 390, 820]) {
+    await page.setViewportSize({ width, height: 844 });
+    await go("/admin/index.html");
+    await until(async () => (await page.textContent("#autoAcres")) === "12,510", 8000, "the big fleet");
+    // Each number and table inside its card's padding.
+    const fit = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - innerWidth, out: [...document.querySelectorAll(".fb-auto-card, .fb-auto-tile, .fb-auto-hero")].flatMap((c) => {
+      const right = c.getBoundingClientRect().right - parseFloat(getComputedStyle(c).paddingRight) + 1;
+      return [...c.querySelectorAll("*")].filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right > right; }).map((e) => e.id || e.className || e.tagName);
+    }) }));
+    await page.locator(".fb-auto").screenshot({ path: path.join(OUT, `dashboard_big_fleet_${width}px.png`) });
+    check(`17,400 valves on a ${width} px screen: every number inside its card, no sideways scrolling`, fit.page <= 2 && !fit.out.length, JSON.stringify(fit));
+  }
+  await page.setViewportSize({ width: 1366, height: 900 });
+  for (let i = 0; i < 40; i++) await h.mem.admin.doc(`farmers/b${i}`).delete();
+  for (const [p, d] of kept) h.mem.put(p, d);
+  // The rules on their own.
+  const rules = await page.evaluate(async () => {
+    const m = await import("/js/farm-acres.js"), now = Date.parse("2027-06-01");
+    const y = (start, created) => m.automationYear({ controller: { warranty: { start } }, createdAt: created }, now);
+    return { clean: ["12.345", "1.2.3", "12345", " 3 acres", ".5", "2,5"].map(m.cleanAcres), parse: ["", "0", ".", "0.004", "7", ".5"].map(m.parseAcres),
+      years: [y("2026-02-01"), y("0202-02-01", { seconds: 1790000000 }), y("", "2027-01-05T00:00:00Z"), y("", null), y("2099-01-01")],
+      texts: [m.acresText({ farmDetails: { automationAcres: 1 } }), m.acresText({ farmDetails: { automationAcres: "2.5" } }), m.acresText({}), m.acresText(null)] };
+  });
+  check("acres typed: cleaned to a number", JSON.stringify(rules.clean) === JSON.stringify(["12.34", "1.23", "1234", "3", ".5", "2.5"]) && JSON.stringify(rules.parse) === JSON.stringify([null, null, null, null, 7, 0.5]), JSON.stringify([rules.clean, rules.parse]));
+  check("a mistyped or missing date doesn't break the year", JSON.stringify(rules.years) === JSON.stringify([2026, 2026, 2027, null, null]), JSON.stringify(rules.years));
+  check("acres in words", rules.texts.join("|") === "1 acre|2.5 acres|-|-", rules.texts.join("|"));
 });
 
 await finish();

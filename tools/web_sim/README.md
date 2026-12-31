@@ -61,6 +61,10 @@ WEB_SIM_ONLY=16 WEB_SIM_PG=... bash tools/web_sim/run.sh     # only phase 16 (qu
     bought one's supplier + freight, an edit, a refused entry), a price list with company discounts and our
     cost taken from Production Pricing, publish, the distributors' PDF, the calculator passing on the company
     discount (distributor margin unchanged), the saved quotation's Company / Additional discount rows
+17. Acres: Add Farm (refused without acres), the Dashboard's totals, years and valve types against a known fleet
+    (two farms of one farmer, a farm typed in a year late, a New Year's Eve farm, no date, no acres), live update,
+    an empty fleet, a very big fleet at 340 / 390 / 820 px. (Phases 5 and 6 check the acres in onboarding, Edit,
+    View, print, Excel and the three PDFs.)
 
 Throughout: names carrying `<img src=x onerror=...>` (a farmer, a distributor,
 a team member, a broadcast) must never run, and any code that puts that text

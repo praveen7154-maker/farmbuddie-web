@@ -1,5 +1,6 @@
 import { auth, db } from "/js/firebase-init.js";
 import { valveConfigViewHtml } from "/js/valve-config.js";
+import { ACRES_LABEL, acresText } from "/js/farm-acres.js";
 import { nodeMappingViewHtml } from "/js/node-mapping.js";
 import { hardcopyRows, FARMER_DOCS } from "/js/upload-prep.js";
 import { onAuthStateChanged, signOut }
@@ -144,6 +145,10 @@ async function loadFarmer() {
 
         <div class="info-item">
           <b>Farm Longitude:</b> ${esc(f.farmDetails?.longitude || "-")}
+        </div>
+
+        <div class="info-item">
+          <b>${ACRES_LABEL}:</b> ${esc(acresText(f))}
         </div>
 
 

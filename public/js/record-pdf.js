@@ -10,6 +10,8 @@
 //                             field-observations box the customer initials
 //
 // Needs window.jspdf (jspdf.umd.min.js, loaded by the page).
+import { VALVE_FIELDS } from "/js/valve-config.js";
+import { acresOf, fmtAcres } from "/js/farm-acres.js";
 
 const PAGE_W = 210, PAGE_H = 297;
 const GREEN = [21, 128, 61], DARK_GREEN = [20, 83, 45], TINT = [236, 246, 238], INK = [17, 24, 39];
@@ -324,7 +326,9 @@ function farmerValues(f) {
     distributor: f.leadSource?.type === "DISTRIBUTOR"
       ? [s(f.leadSource?.distributorName), s(f.leadSource?.distributorCode || f.leadSource?.distributorId)].filter(Boolean).join(" - ")
       : "Farm Buddie Smart Irrigation (direct)",
-    network: s(f.network?.type), simNumber: s(f.sim?.simNumber), simType: s(f.sim?.simType) || "M2M",
+    acres: acresOf(f) === null ? "" : fmtAcres(acresOf(f)),
+    // Saved as "SIM" by the onboarding pages; the forms print it as "SIM_BASED".
+    network: s(f.network?.type) === "SIM" ? "SIM_BASED" : s(f.network?.type), simNumber: s(f.sim?.simNumber), simType: s(f.sim?.simType) || "M2M",
     billing: s(f.sim?.billingCycle) || "Yearly", activation: s(f.sim?.activationDate),
     variant: s(f.controller?.variant), serial: s(f.controller?.serialNumber),
     warrantyStart: s(f.controller?.warranty?.start), warrantyEnd: s(f.controller?.warranty?.end),
@@ -334,7 +338,8 @@ function farmerValues(f) {
     pumpHp: Array.isArray(f.motorConfig?.pumpHp) ? f.motorConfig.pumpHp : [],
     pumpService: (i) => s(mapping.find((m) => Number(m.pumpNumber) === i + 1)?.service),
     valve24: num(valveCfg.valve24Count), valve9: num(valveCfg.valve9Count),
-    valvesTotal: num(valveCfg.valve24Count) + num(valveCfg.valve9Count) + num(valveCfg.butterfly230AcCount) + num(valveCfg.butterfly24DcCount),
+    butterfly230: num(valveCfg.butterfly230AcCount), butterfly24: num(valveCfg.butterfly24DcCount),
+    valvesTotal: VALVE_FIELDS.reduce((sum, { key }) => sum + num(valveCfg[key]), 0),
     waterLevel: num(valveCfg.waterLevelMonitoring) > 0, backwash: num(valveCfg.filterBackwashCount) > 0,
     hard: f.hardcopies || {}
   };
@@ -386,7 +391,8 @@ export async function onboardingFormPdf(farmer, filename) {
   F.text("Farm Location (Village / Taluk / District) *", L, F.y, { style: "bold" });
   F.lines(v.location, 2);
   F.gapY(3);
-  F.field("Farm Lat–Long", v.latlong, L, 120, { raw: true });
+  F.field("Farm Lat–Long", v.latlong, L, 86, { raw: true });
+  F.field("Automation Area (Acres) *", v.acres, mid, R - mid, { raw: true });
   F.gapY(8);
   F.text("Additional App Access Users (if any)", L, F.y, { style: "bold" });
   F.gapY(3);
@@ -463,8 +469,11 @@ export async function onboardingFormPdf(farmer, filename) {
   F.gapY(6);
   F.section("7.  VALVE CONFIGURATION");
   F.gapY(2);
-  F.field("24V AC Valves", String(v.valve24), L, 60, { raw: true });
-  F.field("9V DC Valves", String(v.valve9), 125, 45, { raw: true });
+  F.field("Solenoid Valves - 24V AC", String(v.valve24), L, 75, { raw: true });
+  F.field("Solenoid Valves - 9V DC", String(v.valve9), mid, 75, { raw: true });
+  F.gapY(7);
+  F.field("Butterfly Valves - 230V AC", String(v.butterfly230), L, 75, { raw: true });
+  F.field("Butterfly Valves - 24V DC", String(v.butterfly24), mid, 75, { raw: true });
   F.gapY(8);
   F.choices("Water Level Monitoring:", ["Yes", "No"], (o) => (o === "Yes") === v.waterLevel);
   F.gapY(6);
@@ -563,6 +572,7 @@ export async function workCompletionPdf(farmer, filename) {
   F.field("Installation Date:", "", mid, R - mid);
   F.gapY(7);
   F.choices("Network Type:", ["SIM Based", "WiFi"], (o) => (o === "SIM Based" ? v.network === "SIM_BASED" : v.network === "WIFI_FARMER"), L, 10);
+  F.field("Automation Area (Acres):", v.acres, mid, R - mid, { raw: true });
   F.gapY(7);
   F.field("No. of Motors / Pumps Configured:", v.pumpCount ? String(v.pumpCount) : "", L, 92, { raw: true });
   F.field("No. of Valves Configured:", v.valvesTotal ? String(v.valvesTotal) : "", mid, R - mid, { raw: true });

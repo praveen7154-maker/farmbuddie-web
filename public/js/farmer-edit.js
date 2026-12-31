@@ -1,11 +1,14 @@
 import { auth, db } from "/js/firebase-init.js";
 import { renderValveConfigSection, readValveConfig, fillValveConfig } from "/js/valve-config.js";
+import { mountAcresField, readAcres, fillAcres, acresOf, ACRES_ASK } from "/js/farm-acres.js";
 import { createNodeMapping } from "/js/node-mapping.js";
 import { prepareUpload, applyDocumentUploadSetting, FARMER_DOCS } from "/js/upload-prep.js";
 import { DOCUMENT_UPLOADS } from "/js/config.js";
 
 // Valve Configuration + Additional Features fields (IRRIGO and IRRIGO_PLUS alike)
 renderValveConfigSection();
+// Automation Area (acres), after Farm Location - /js/farm-acres.js
+mountAcresField();
 // Node Mapping (motor / valve / ... nodes, by serial) in the MCU card
 const nodeMapping = createNodeMapping("nodeMapping", db);
 // Aadhaar / other document / photo uploads off until Storage is set up
@@ -384,6 +387,7 @@ nodeMapping?.fill(f.nodes);
  farmLocation.value = f.farmDetails?.location || "";
  farmLatitude.value = f.farmDetails?.latitude || "";
  farmLongitude.value = f.farmDetails?.longitude || "";
+ fillAcres(f);
 
 
   appUser2Name.value = f.appUsers?.[0]?.name || "";
@@ -935,6 +939,19 @@ window.updateFarmer = async function () {
       return;
     }
 
+    // Farms saved before acres were asked: may be saved without, after a question.
+    const automationAcres = readAcres();
+    if (automationAcres === null) {
+      const hadAcres = acresOf(oldData) !== null;
+      if (hadAcres) alert(ACRES_ASK);
+      if (hadAcres || !confirm("The Automation Area (acres) of this farm is not entered yet.\n\nSave without it?")) {
+        hideLoader();
+        resetUpdateButton(btn);
+        document.getElementById("automationAcres")?.focus();
+        return;
+      }
+    }
+
     if (!activationDate.value) {
       alert("Activation Date is mandatory");
       resetUpdateButton(btn);
@@ -1066,7 +1083,8 @@ showLoader("Updating Farmer...");
       farmDetails: {
         location: farmLocation.value.trim(),
         latitude: farmLatitude.value.trim(),
-        longitude: farmLongitude.value.trim()
+        longitude: farmLongitude.value.trim(),
+        ...(automationAcres === null ? {} : { automationAcres })
       },
 
       network: { type: networkType },
