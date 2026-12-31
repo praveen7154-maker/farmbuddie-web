@@ -3,6 +3,7 @@
 
 import { PH, median, SPIKE_RATIO, SPIKE_MIN_V } from "./voltageCheck.js";
 import { gsmOffWhy } from "./gsmOff.js";
+import { damageMsgs } from "./hubMemory.js";
 
 const VOLT_HISTORY = 9;
 const VOLT_HISTORY_MIN = 5;
@@ -96,6 +97,8 @@ export function createFailureDetector() {
       if (typeof lo.by === "string" && lo.by) {   // what ended the session (hub 1.0.15)
         detail.by = lo.by;
         if (num(lo.code) !== null) detail.code = num(lo.code);
+        const msgs = damageMsgs(lo);   // the server got damaged data: what was sent last (hub 1.0.17)
+        if (msgs.length) { detail.alert = num(lo.alert); detail.msgs = msgs; }
       }
       out.push({ farmId, unit: "hub", kind: "hub_outage", detail });
     }

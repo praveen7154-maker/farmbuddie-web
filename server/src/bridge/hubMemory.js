@@ -42,6 +42,45 @@ const SEND_WHY = {
   103: "the modem refused the data", 104: "the modem lost the data", 105: "the modem was too slow",
 };
 
+// What the hub sent last before the server's alarm for damaged data
+// (last_outage.msgs, firmware 1.0.17: [what, bytes, ms before], newest first).
+const MSG_NAME = {
+  health: "health report", valves: "valve status", sensors: "sensor status", ota: "update status", backup: "settings copy",
+  data: "long message", t1: "sign-in", t4: "receipt", t8: "subscribe", t12: "ping",
+};
+export function sentName(tag) {
+  const m = /^(\d{1,2})\/(status|response)$/.exec(tag);
+  if (m) return `Motor ${m[1]} ${m[2] === "status" ? "status" : "answer"}`;
+  return MSG_NAME[tag] || String(tag);
+}
+// Only what a hub can send: at most 3, [short text, bytes, ms].
+export function damageMsgs(o) {
+  if (!o || !Array.isArray(o.msgs)) return [];
+  return o.msgs.slice(0, 3).filter((m) => Array.isArray(m) && typeof m[0] === "string" && /^[\x21-\x7e]{1,10}$/.test(m[0]) &&
+    Number.isFinite(m[1]) && m[1] > 0 && Number.isFinite(m[2]) && m[2] >= 0).map((m) => [m[0], m[1], m[2]]);
+}
+export function damageLine(o) {
+  return damageMsgs(o).map(([t, n, ms]) => `${sentName(t)} ${n} B ${(ms / 1000).toFixed(1)} s before`).join(", ");
+}
+// All drops of that kind in the window (rows: device_failures.detail) - which
+// message was the last one sent, and how large they were.
+export function damageSummary(details) {
+  const by = new Map();
+  let n = 0;
+  for (const d of details) {
+    if (!d || d.by !== "tls" || d.code !== 0x7780) continue;
+    n++;
+    const [first] = damageMsgs(d);
+    if (!first) continue;
+    const k = sentName(first[0]), e = by.get(k) || { n: 0, min: Infinity, max: 0 };
+    e.n++; e.min = Math.min(e.min, first[1]); e.max = Math.max(e.max, first[1]);
+    by.set(k, e);
+  }
+  if (!n) return "";
+  const parts = [...by].sort((a, b) => b[1].n - a[1].n).map(([k, e]) => `${k} ${e.n}x (${e.min === e.max ? e.min : `${e.min}-${e.max}`} B)`);
+  return `${n} drop(s)${parts.length ? ` - sent last: ${parts.join(", ")}` : ""}`;
+}
+
 // health.gsm_send (firmware 1.0.16): sends the modem refused or was slow to
 // take, that went out all the same. Before 1.0.16 each ended the connection.
 export function gsmSendLine(g) {

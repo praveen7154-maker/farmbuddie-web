@@ -259,6 +259,15 @@ test("hub: what ended the session, in the outage record (hub 1.0.15)", () => {
   assert.deepEqual(r[0].detail, { s: 5, how: "closed", fix: "reconnect", tries: 1, at: 1798600000, via: "gsm", by: "modem", code: 1 });
 });
 
+test("hub: damaged data - what was sent last goes into the log (hub 1.0.17)", () => {
+  const d = createFailureDetector();
+  d.onMessage("0002", "health_health", { device_uptime_sec: 9000 }, 0);
+  const lo = { at: 1798700000, s: 6, how: "closed", fix: "reconnect", tries: 1, via: "gsm", by: "tls", code: 0x7780, alert: 20, msgs: [["health", 1184, 610], ["1/status", 925, 10250]] };
+  const r = d.onMessage("0002", "health_health", { device_uptime_sec: 9300, last_outage: lo }, 300000);
+  assert.deepEqual(r[0].detail, { s: 6, how: "closed", fix: "reconnect", tries: 1, at: 1798700000, via: "gsm", by: "tls", code: 0x7780, alert: 20, msgs: [["health", 1184, 610], ["1/status", 925, 10250]] });
+  assert.equal(d.onMessage("0002", "health_health", { device_uptime_sec: 9600, last_outage: lo }, 600000).length, 0);   // once
+});
+
 test("hub: its record of a server link outage, once per record (hub 1.0.4)", () => {
   const d = createFailureDetector();
   const lo = { at: 1796790000, s: 212, how: "ping", fix: "modem_reset", tries: 2, fails: 1, fail: "handshake", resets: 1, csq: 17, via: "gsm" };

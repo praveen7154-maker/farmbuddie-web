@@ -20,7 +20,8 @@
 //                     how long, how it was noticed (ping = dead link, closed,
 //                     network...), tries and the last failing step, modem
 //                     resets, and what brought it back (reconnect,
-//                     modem_reset, reboot)
+//                     modem_reset, reboot). msgs (hub 1.0.17): the server got
+//                     damaged data - what the hub had sent last, newest first
 //   hub_gsm_off       GSM was off for over 3 min (hub 1.0.14): why (no_modem =
 //                     the modem answered nothing, no_sim, no_net, no_data),
 //                     the failed tries by reason, the hub's restarts and power

@@ -17,7 +17,7 @@ import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failur
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 import { reachability } from "../src/bridge/reachable.js";
 import { gsmOffLine } from "../src/bridge/gsmOff.js";
-import { memoryNote, closedBy, gsmSendLine } from "../src/bridge/hubMemory.js";
+import { memoryNote, closedBy, gsmSendLine, damageLine, damageSummary } from "../src/bridge/hubMemory.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -234,6 +234,11 @@ async function main() {
         ` (${o.tries ?? 0} tries${o.fails ? `, ${o.fails} failed` : ""}${o.fail ? `, last at ${o.fail}` : ""}` +
         `${o.resets ? `, ${o.resets} modem reset(s)` : ""}${o.net_down ? ", GSM network seen down" : ""}${o.csq != null ? `, CSQ ${o.csq}` : ""})`);
     }
+    // The server got damaged data from the hub: which messages (hub 1.0.17).
+    if (damageLine(h.last_outage)) console.log(`  ... sent last     ${damageLine(h.last_outage)} (alarm ${h.last_outage.alert ?? "?"})`);
+    const dmg = damageSummary((await pool.query(`SELECT detail FROM device_failures WHERE farm_id = $1 AND kind = 'hub_outage'
+      AND at > now() - make_interval(days => $2)`, [farmId, days])).rows.map((r) => r.detail));
+    if (dmg) console.log(`  damaged data      ${dmg}`);
     // Why GSM was off for minutes or more (hub 1.0.14) - kept over a power cut.
     if (h.gsm_off && typeof h.gsm_off === "object") console.log(`  GSM off           ${gsmOffLine(h.gsm_off, ist, dur)}`);
     if (h.crash) console.log(`  last crash        ${h.crash}`);
@@ -273,6 +278,8 @@ async function main() {
         console.log(`  one-way links     ${m.one_way_closed} closed since boot (send list full 30 s)` +
           (m.one_way_closed ? ` - last: id ${m.one_way_last ?? "?"}` : ""));
       }
+      // Links of units that lost their power, dropped after 10 s (hub 1.0.17).
+      if (m.dead_links) console.log(`  dead units        ${m.dead_links} link(s) dropped since boot (no answer for 10 s in a power cut, or memory short)`);
       // Units that joined the hub's WiFi but whose mesh link never followed -
       // the hub didn't take the link (hub firmware of Dec 2026, numbered 1.0.1 - mesh_join_watch.h).
       if (m.wifi_joins !== undefined) {
