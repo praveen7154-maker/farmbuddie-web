@@ -17,6 +17,16 @@ export function memoryNote(h) {
     `${typeof h.min_free_heap === "number" ? `, lowest ${kb(h.min_free_heap)}` : ""})`;
 }
 
+// A V3 master slept through a power cut to save its cell (health
+// battery_sleep, firmware 1.0.21): the sleep its last start came out of.
+const WOKE = { r_phase: "the R phase came back", charger: "the charger (R phase not seen: check its voltage sensor)", button: "its button", gave_up: "the sleep kept failing" };
+export function batterySleepLine(b, dur) {
+  if (!b || typeof b !== "object" || !Number.isFinite(b.s)) return "";
+  const v = (mv) => (Number.isFinite(mv) && mv > 0 ? `${(mv / 1000).toFixed(2)} V` : "?");
+  return `slept ${dur(b.s)} before this start, cell ${v(b.from_mv)} -> ${v(b.to_mv)}, woken: ${WOKE[b.by] || "?"}` +
+    `${Number.isFinite(b.at_percent) ? ` (sleeps from ${b.at_percent}% down)` : ""}`;
+}
+
 // What ended the session (last_outage.by / .code, firmware 1.0.15).
 export function closedBy(o) {
   const code = typeof o.code === "number" ? o.code : null;

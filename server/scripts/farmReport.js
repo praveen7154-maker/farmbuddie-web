@@ -17,7 +17,7 @@ import { createFailureDetector, ensureFailureSchema } from "../src/bridge/failur
 import { analyseVoltage, PH } from "../src/bridge/voltageCheck.js";
 import { reachability } from "../src/bridge/reachable.js";
 import { gsmOffLine } from "../src/bridge/gsmOff.js";
-import { memoryNote, closedBy, gsmSendLine, damageLine, damageSummary } from "../src/bridge/hubMemory.js";
+import { batterySleepLine, memoryNote, closedBy, gsmSendLine, damageLine, damageSummary } from "../src/bridge/hubMemory.js";
 
 // A LoRa signal: from -15 dBm up the receiver is at the top of its scale
 // (units a few feet apart at full power read about -1 dBm) - said as such,
@@ -59,7 +59,7 @@ const dur = (sec) => {
 // or a start that didn't take) or stopped with current flowing (a run the
 // app didn't know about). Status "i" in amps per phase, "state" 1 = running.
 async function currentCheck(eventType, prefix = "current") {
-  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(18)}`;
+  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(17)} `;
   const { rows } = await pool.query(
     `SELECT payload->'state' AS state, payload->'i' AS i, payload->'v' AS v, recorded_at FROM device_events
       WHERE farm_id = $1 AND event_type = $2 AND NOT (payload ? 'event')
@@ -109,7 +109,7 @@ async function voltRows(eventType) {
     .map((r) => ({ at: new Date(r.recorded_at).getTime(), v: PH.map((p) => Number(r.v[p]) || 0) }));
 }
 async function voltageCheck(eventType, prefix = "voltage") {
-  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(18)}`;
+  const tag = (what) => `  ${`${prefix} ${what}`.padEnd(17)} `;
   const rows = await voltRows(eventType);
   if (!rows.length) return [];
   let ref = null;
@@ -249,6 +249,7 @@ async function main() {
       const low5 = h.supply_5v_mv !== undefined && h.supply_5v_mv < 4600;
       console.log(`  power             ${parts.join(", ")}${low5 ? "   <-- the 5V rail is low: check the power supply" : ""}`);
     }
+    if (batterySleepLine(h.battery_sleep, dur)) console.log(`  battery sleep     ${batterySleepLine(h.battery_sleep, dur)}`);
     console.log(`  memory            free ${h.free_heap ?? "-"} B, largest block ${h.max_alloc_heap ?? "-"} B` +
       `${h.min_free_heap != null ? `, lowest since boot ${h.min_free_heap} B` : ""}${memoryNote(h)}`);
     // Master unit firmware 1.0.6, V1 board: voltage samples its glitch filter

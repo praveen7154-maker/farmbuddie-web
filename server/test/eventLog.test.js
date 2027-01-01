@@ -148,7 +148,9 @@ test("decoder matches the firmware's records", () => {
     ["0b00000000c0cf6a98010001000100b3", 11, "Changeover", "Motor 1", "Pump 1A - enabled"],
     // A replacement board took the server's settings copy, then restarted for it.
     ["0c00000000c0cf6a9900003600000099", 12, "Settings restored", "Hub", "54 settings from the server backup"],
-    ["0d00000000c0cf6a80000003001800d2", 13, "Boot", "Hub", "software - settings restored"]
+    ["0d00000000c0cf6a80000003001800d2", 13, "Boot", "Hub", "software - settings restored"],
+    // V3: slept through a power cut (1.0.21).
+    ["0e00000000c0cf6a800000030019001f", 14, "Boot", "Hub", "software - battery sleep"]
   ];
   for (const [hex, seq, event, unit, details] of vectors) {
     const r = decodeRecord(hex);

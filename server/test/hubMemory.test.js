@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { memoryNote, closedBy, gsmSendLine, damageLine, damageMsgs, damageSummary, sentName } from "../src/bridge/hubMemory.js";
+import { batterySleepLine, memoryNote, closedBy, gsmSendLine, damageLine, damageMsgs, damageSummary, sentName } from "../src/bridge/hubMemory.js";
 
 test("memory: only a V1 board before 1.0.15 gets the correction", () => {
   const h = { board: "v1", fw_version: "1.0.14", free_heap: 95744, min_free_heap: 47492, max_alloc_heap: 42996 };
@@ -33,6 +33,15 @@ test("sends the modem was busy for (1.0.16)", () => {
   assert.equal(gsmSendLine({ held: 12, ms: 2310, err: 4 }), "12 send(s) had to wait for the modem since boot and went out, longest 2.3 s (last refusal: code 4)");
   assert.equal(gsmSendLine({ held: 1, ms: 1200 }), "1 send(s) had to wait for the modem since boot and went out, longest 1.2 s");
   assert.match(gsmSendLine({ held: 3, ms: 900, err: 100 }), /no number/);
+});
+
+test("V3 battery sleep (1.0.21)", () => {
+  const dur = (s) => `${s} s`;
+  assert.equal(batterySleepLine({ at_percent: 50, s: 32400, from_mv: 3797, to_mv: 3778, by: "r_phase" }, dur),
+    "slept 32400 s before this start, cell 3.80 V -> 3.78 V, woken: the R phase came back (sleeps from 50% down)");
+  assert.equal(batterySleepLine({ at_percent: 50 }, dur), "");   // a start with no sleep before it
+  assert.equal(batterySleepLine(undefined, dur), "");            // V1, V2, older firmware
+  assert.equal(batterySleepLine({ s: 60, by: "x" }, dur), "slept 60 s before this start, cell ? -> ?, woken: ?");
 });
 
 test("damaged data: which message, in words (1.0.17)", () => {
