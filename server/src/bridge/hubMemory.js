@@ -19,7 +19,8 @@ export function memoryNote(h) {
 
 // A V3 master slept through a power cut to save its cell (health
 // battery_sleep, firmware 1.0.21): the sleep its last start came out of.
-const WOKE = { r_phase: "the R phase came back", charger: "the charger (R phase not seen: check its voltage sensor)", button: "its button", gave_up: "the sleep kept failing" };
+const WOKE = { r_phase: "the R phase came back", charger: "the charger (R phase not seen: check its voltage sensor)", button: "its button", gave_up: "the sleep kept failing",
+  other_phases: "the Y or B phase came back, R still missing" };
 export function batterySleepLine(b, dur) {
   if (!b || typeof b !== "object" || !Number.isFinite(b.s)) return "";
   const v = (mv) => (Number.isFinite(mv) && mv > 0 ? `${(mv / 1000).toFixed(2)} V` : "?");

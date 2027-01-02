@@ -42,6 +42,7 @@ test("V3 battery sleep (1.0.21)", () => {
   assert.equal(batterySleepLine({ at_percent: 50 }, dur), "");   // a start with no sleep before it
   assert.equal(batterySleepLine(undefined, dur), "");            // V1, V2, older firmware
   assert.equal(batterySleepLine({ s: 60, by: "x" }, dur), "slept 60 s before this start, cell ? -> ?, woken: ?");
+  assert.match(batterySleepLine({ at_percent: 80, s: 5400, from_mv: 3940, to_mv: 3921, by: "other_phases" }, dur), /woken: the Y or B phase came back, R still missing \(sleeps from 80% down\)$/);
 });
 
 test("damaged data: which message, in words (1.0.17)", () => {
